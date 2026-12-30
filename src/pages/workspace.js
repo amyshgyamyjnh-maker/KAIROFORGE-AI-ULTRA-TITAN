@@ -1,4 +1,4 @@
-// The AI workspace: chat modes, file analysis, images, video and real-time voice.
+// The AI workspace: chat modes, file analysis, images, video and the link to live voice.
 // Its element is kept between visits so the open conversation survives navigation.
 import { state, tr, api, request, esc, toast, saveBlob, unreachable } from "../lib/core.js";
 import { icon } from "../lib/icons.js";
@@ -38,14 +38,10 @@ let provider = "";
 let conversation = null;
 let attachment = null;
 let busy = false;
-let voicePeer = null;
-let voiceStream = null;
-let voiceStarting = false;
 
 const $ = (selector) => root.querySelector(selector);
 
 export function resetWorkspace(next = "chat") {
-  stopVoice();
   conversation = null;
   attachment = null;
   mode = next;
@@ -100,14 +96,14 @@ function build() {
   showAttachment();
   $("#mode").onchange = (event) => setMode(event.target.value);
   $("#provider").onchange = (event) => { provider = event.target.value; };
-  $("#new-chat").onclick = () => { stopVoice(); conversation = null; attachment = null; $("#messages").innerHTML = ""; $("#welcome").classList.remove("hidden"); $("#prompt").value = ""; showAttachment(); };
+  $("#new-chat").onclick = () => { conversation = null; attachment = null; $("#messages").innerHTML = ""; $("#welcome").classList.remove("hidden"); $("#prompt").value = ""; showAttachment(); };
   $("#send").onclick = send;
   $("#prompt").onkeydown = (event) => {
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); send(); }
   };
   $("#attach").onclick = () => $("#file").click();
   $("#file").onchange = (event) => { attachment = event.target.files[0] || null; event.target.value = ""; showAttachment(); };
-  $("#voice").onclick = toggleVoice;
+  $("#voice").onclick = () => { location.hash = "#/voice"; };
 }
 
 function applyMode() {
@@ -249,55 +245,4 @@ export async function openConversation(id) {
 export function exportConversation(title,messages) {
   const text = [`# ${title}`,...messages.map((message) => `**${message.role}**\n\n${message.content}`)].join("\n\n");
   saveBlob(new Blob([text],{type:"text/markdown"}),`${title.replace(/[^\p{L}\p{N} _-]/gu,"").trim().slice(0,50) || "conversation"}.md`);
-}
-
-export function stopVoice() {
-  voiceStream?.getTracks().forEach((track) => track.stop());
-  voicePeer?.close();
-  voicePeer = null;
-  voiceStream = null;
-  document.querySelector("#realtime-audio")?.remove();
-  root?.querySelector("#voice")?.classList.remove("recording");
-}
-
-async function toggleVoice() {
-  if (voicePeer) {
-    stopVoice();
-    addMessage("assistant",tr("Voice session ended.","انتهت المحادثة الصوتية."));
-    return;
-  }
-  if (voiceStarting) return;
-  voiceStarting = true;
-  try {
-    $("#voice").classList.add("recording");
-    // Ask for the microphone first, so a refusal does not use up quota.
-    if (!navigator.mediaDevices?.getUserMedia) throw new Error(tr("This browser cannot use the microphone here.","لا يمكن لهذا المتصفح استخدام الميكروفون هنا."));
-    voiceStream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
-    const session = await api("/api/voice/session",{method:"POST",body:{}});
-    voicePeer = new RTCPeerConnection();
-    voiceStream.getTracks().forEach((track) => voicePeer.addTrack(track,voiceStream));
-    voicePeer.ontrack = (event) => {
-      let audio = document.querySelector("#realtime-audio");
-      if (!audio) {
-        audio = Object.assign(document.createElement("audio"),{id:"realtime-audio",autoplay:true});
-        document.body.append(audio);
-      }
-      audio.srcObject = event.streams[0];
-    };
-    const offer = await voicePeer.createOffer();
-    await voicePeer.setLocalDescription(offer);
-    const answer = await fetch(`${session.apiBase}/v1/realtime/calls`,{
-      method:"POST",
-      headers:{Authorization:`Bearer ${session.clientSecret}`,"Content-Type":"application/sdp"},
-      body:offer.sdp,
-    });
-    if (!answer.ok) throw new Error(`${tr("Realtime connection failed","فشل الاتصال الصوتي")}: ${answer.status}`);
-    await voicePeer.setRemoteDescription({type:"answer",sdp:await answer.text()});
-    addMessage("assistant",tr("Voice session active. Use the microphone button to end.","المحادثة الصوتية تعمل. اضغط زر الميكروفون للإنهاء."));
-  } catch (error) {
-    stopVoice();
-    toast(error.message,"error");
-  } finally {
-    voiceStarting = false;
-  }
 }

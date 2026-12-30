@@ -11,6 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes, createHash } from "node:crypto";
 import { generateText, testProvider, textProviders, upstreamError, providerFetch, ProviderError } from "./providers.js";
+import { geminiLiveSession } from "./voice.js";
 import { backupTools } from "./backup.js";
 import { workspaceRoutes } from "./workspace.js";
 
@@ -195,7 +196,7 @@ app.use(helmet({
   contentSecurityPolicy:{directives:{
     "img-src":["'self'","data:","blob:","https:"],
     "media-src":["'self'","blob:"],
-    "connect-src":["'self'",env.OPENAI_REALTIME_API_BASE || "https://api.openai.com"],
+    "connect-src":["'self'",env.OPENAI_REALTIME_API_BASE || "https://api.openai.com","https://generativelanguage.googleapis.com","wss://generativelanguage.googleapis.com"],
   }},
 }));
 app.use(cors({
@@ -678,7 +679,28 @@ app.get("/api/video/:id/content", authRequired, async (req,res) => {
   }
 });
 
+// A dropped call may resume a few times without using quota again.
+const resumes = new Map();
+async function geminiVoice(req,res) {
+  const handle = typeof req.body?.resume === "string" ? req.body.resume.slice(0,4000) : "";
+  const window = resumes.get(req.user.id);
+  const free = Boolean(handle && window && window.left > 0 && window.until > Date.now());
+  const reservation = free ? null : reserveUsage(req.user,res);
+  if (!free && !reservation) return;
+  try {
+    const session = await geminiLiveSession(handle);
+    if (free) window.left -= 1;
+    else resumes.set(req.user.id,{left:5,until:Date.now() + 15 * 60 * 1000});
+    audit(req.user.id,free ? "voice.resume" : "voice.session",null);
+    res.json(session);
+  } catch (error) {
+    releaseUsage(req.user,reservation);
+    sendFailure(res,error,"voice",req.user.id);
+  }
+}
+
 app.post("/api/voice/session", authRequired, async (req,res) => {
+  if (env.GEMINI_API_KEY) return geminiVoice(req,res);
   if (!env.OPENAI_API_KEY) {
     return res.status(503).json({error:"Real-time voice is not configured. Add OPENAI_API_KEY to the server environment."});
   }
