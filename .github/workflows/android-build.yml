@@ -4,10 +4,16 @@ on:
   push:
     branches:
       - main
+      - appjet
   pull_request:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      api_url:
+        description: Public HTTPS base URL of the deployed API (defaults to the PUBLIC_API_URL repository variable)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -29,9 +35,21 @@ jobs:
       - name: Install Node.js dependencies
         run: npm ci
 
+      - name: Validate deployed API URL
+        env:
+          BUILD_API_URL: ${{ inputs.api_url || vars.PUBLIC_API_URL }}
+        run: |
+          case "$BUILD_API_URL" in
+            https://*) printf 'Building against API %s\n' "$BUILD_API_URL" ;;
+            *)
+              printf '%s\n' '::error::Set the PUBLIC_API_URL Actions variable to the deployed HTTPS API URL, or run the workflow manually with api_url. Refusing to build an Android APK with no deployed API URL.'
+              exit 1
+              ;;
+          esac
+
       - name: Build production web app
         env:
-          VITE_API_URL: ${{ vars.PUBLIC_API_URL }}
+          VITE_API_URL: ${{ inputs.api_url || vars.PUBLIC_API_URL }}
         run: npm run build
 
       - name: Set up Java 21
