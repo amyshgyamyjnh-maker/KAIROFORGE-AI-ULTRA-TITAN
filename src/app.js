@@ -1,7 +1,7 @@
 import "./styles.css";
 
-const savedLanguage = localStorage.getItem("kf-language") || "en";
-let language = savedLanguage;
+const savedLanguage = localStorage.getItem("kf-language");
+let language = savedLanguage === "ar" ? "ar" : "en";
 let token = localStorage.getItem("kf-token") || "";
 let account = null;
 let currentConversation = null;
@@ -19,8 +19,18 @@ const copy = {
     account:"Account", welcome:"What can I help you build?", subtitle:"Chat, create, analyze, translate, and learn.",
     placeholder:"Ask anything...",
     signOut:"Sign out", guest:"Continue as guest", ownerDashboard:"Developer dashboard",
-    refresh:"Refresh", free:"Free", owner:"Developer",
-    support:"Support on Telegram", free:"Free",
+    refresh:"Refresh", free:"Free", owner:"Developer", language:"Language",
+    support:"Support on Telegram", menu:"Open navigation", closeMenu:"Close navigation",
+    email:"Email", name:"Name", password:"Password", createAccount:"Create account",
+    quotas:"Usage quotas", freeDaily:"Account daily", freeMonthly:"Account monthly",
+    guestDaily:"Guest daily", guestMonthly:"Guest monthly", saveQuotas:"Save quotas",
+    users:"Users", audit:"Audit log", errors:"Error log", setRole:"Set role",
+    delete:"Delete", rolePrompt:"Role (user, guest, or owner)", roleUpdated:"Role updated",
+    deleteConfirm:(email)=>`Delete ${email}?`,
+    startChat:"Ask a question to begin your conversation.",
+    attach:"Attach a file", send:"Send message",
+    roleNames:{user:"User",guest:"Guest",owner:"Developer"},
+    dailyUsage:(users,guests,conversations,daily,monthly)=>`Users ${users} · Guests ${guests} · Conversations ${conversations} · Today ${daily} · Month ${monthly}`,
     general:"General intelligence", liveMic:"Live microphone", generateImages:"Generate images",
     generateVideos:"Generate videos", analyzeFiles:"Image / PDF / files",
     draftImprove:"Draft & improve", codeDebug:"Code & debug", languagePair:"Arabic & English",
@@ -37,8 +47,18 @@ const copy = {
     account:"الحساب", welcome:"ماذا يمكنني مساعدتك في بناءه؟", subtitle:"تحدث وأنشئ وحلل وترجم وتعلم.",
     placeholder:"اسألني أي شيء...",
     signOut:"تسجيل الخروج", guest:"المتابعة كضيف", ownerDashboard:"لوحة المطور",
-    refresh:"تحديث", free:"مجانية", owner:"المطور",
-    support:"الدعم عبر تيليجرام", free:"مجانية",
+    refresh:"تحديث", free:"مجانية", owner:"المطور", language:"اللغة",
+    support:"الدعم عبر تيليجرام", menu:"فتح القائمة", closeMenu:"إغلاق القائمة",
+    email:"البريد الإلكتروني", name:"الاسم", password:"كلمة المرور", createAccount:"إنشاء حساب",
+    quotas:"حصص الاستخدام", freeDaily:"حصة الحساب اليومية", freeMonthly:"حصة الحساب الشهرية",
+    guestDaily:"حصة الضيف اليومية", guestMonthly:"حصة الضيف الشهرية", saveQuotas:"حفظ الحصص",
+    users:"المستخدمون", audit:"سجل التدقيق", errors:"سجل الأخطاء", setRole:"تغيير الدور",
+    delete:"حذف", rolePrompt:"الدور (user أو guest أو owner)", roleUpdated:"تم تحديث الدور",
+    deleteConfirm:(email)=>`هل تريد حذف ${email}؟`,
+    startChat:"اكتب سؤالك لبدء المحادثة.",
+    attach:"إرفاق ملف", send:"إرسال الرسالة",
+    roleNames:{user:"مستخدم",guest:"ضيف",owner:"مطوّر"},
+    dailyUsage:(users,guests,conversations,daily,monthly)=>`المستخدمون ${users} · الضيوف ${guests} · المحادثات ${conversations} · اليوم ${daily} · الشهر ${monthly}`,
     general:"مساعد ذكي", liveMic:"ميكروفون مباشر", generateImages:"إنشاء صور",
     generateVideos:"إنشاء فيديو", analyzeFiles:"صور / PDF / ملفات",
     draftImprove:"صياغة وتحسين", codeDebug:"برمجة وتصحيح", languagePair:"العربية والإنجليزية",
@@ -76,8 +96,11 @@ function render() {
   document.querySelector("#app").innerHTML = `
     <div class="shell">
       <aside class="sidebar" id="sidebar">
-        <div class="brand"><div class="logo">A</div><div>KAIROFORGE <span>ULTRA</span></div></div>
-        <button class="new-chat" id="new-chat">＋ ${t.newChat}</button>
+        <div class="brand">
+          <img class="logo" src="/favicon.svg" alt="" />
+          <div class="brand-name">KAIROFORGE <span>ULTRA</span><small>${language === "ar" ? "مساحة الذكاء الاصطناعي" : "AI WORKSPACE"}</small></div>
+        </div>
+        <button class="new-chat" id="new-chat"><span aria-hidden="true">＋</span>${t.newChat}</button>
         <div class="conversations" id="conversations"></div>
         <div class="side-actions">
           <button id="account-button">◉ ${t.account}</button>
@@ -87,18 +110,18 @@ function render() {
       </aside>
       <main class="main">
         <header class="topbar">
-          <button class="icon-button" id="menu-button">☰</button>
-          <div>${t.assistant}</div>
+          <button class="icon-button menu-button" id="menu-button" aria-label="${t.menu}">☰</button>
+          <div class="topbar-title"><span class="status-pulse"></span>${t.assistant}<small>${language === "ar" ? "مساحة الذكاء الاصطناعي" : "YOUR AI WORKSPACE"}</small></div>
           <div class="topbar-actions">
-            <button class="lang-button" id="lang-button">${language === "en" ? "العربية" : "English"}</button>
-            <button class="icon-button" id="login-button">${token ? t.account : t.login}</button>
+            <button class="lang-button" id="lang-button" aria-label="${t.language}">${language === "en" ? "عربي" : "EN"}</button>
+            <button class="icon-button account-button" id="login-button"><span class="account-avatar" aria-hidden="true">◉</span>${token ? t.account : t.login}</button>
           </div>
         </header>
         <div class="content">
           <section class="chat">
             <div class="messages" id="messages"></div>
             <div class="welcome" id="welcome">
-              <h1>${t.welcome.replace(" ", " ")}</h1>
+              <h1>${t.welcome}</h1>
               <p>${t.subtitle}</p>
               <div class="feature-grid">
                 ${feature("chat","💬",t.chat,t.general)}
@@ -115,10 +138,10 @@ function render() {
             <div class="composer-wrap">
               <div class="attachment-name" id="attachment-name"></div>
               <div class="composer">
-                <button class="tool-button" id="attach-button" title="Attach file">＋</button>
-                <textarea id="prompt" rows="1" placeholder="${t.placeholder}"></textarea>
-                <button class="tool-button" id="voice-button" title="${t.voice}">◉</button>
-                <button class="send-button" id="send-button">➤</button>
+                <button class="tool-button" id="attach-button" title="${t.attach}" aria-label="${t.attach}">＋</button>
+                <textarea id="prompt" rows="1" placeholder="${t.placeholder}" aria-label="${t.placeholder}"></textarea>
+                <button class="tool-button" id="voice-button" title="${t.voice}" aria-label="${t.voice}">◉</button>
+                <button class="send-button" id="send-button" aria-label="${t.send}">➤</button>
               </div>
               <input type="file" id="file-input" class="hidden" accept="image/*,.pdf,.txt,.md,.csv,.json,.js,.ts,.html,.css,.xml,.yaml,.yml" />
             </div>
@@ -126,17 +149,18 @@ function render() {
         </div>
       </main>
     </div>
+    <button class="sidebar-scrim hidden" id="sidebar-scrim" aria-label="${t.closeMenu}"></button>
     <div class="modal-backdrop hidden" id="auth-modal">
       <div class="modal">
         <h2 id="auth-title">${t.login}</h2>
         <div id="auth-fields">
-          <input id="auth-name" placeholder="${language === "ar" ? "الاسم" : "Name"}" />
-          <input id="auth-email" type="email" placeholder="Email" />
-          <input id="auth-password" type="password" placeholder="${language === "ar" ? "كلمة المرور" : "Password"}" />
+          <input id="auth-name" autocomplete="name" placeholder="${t.name}" aria-label="${t.name}" />
+          <input id="auth-email" type="email" autocomplete="email" placeholder="${t.email}" aria-label="${t.email}" />
+          <input id="auth-password" type="password" autocomplete="current-password" placeholder="${t.password}" aria-label="${t.password}" />
           <div class="status" id="auth-status"></div>
           <div class="modal-actions">
             <button id="auth-login">${t.login}</button>
-            <button class="primary" id="auth-register">${language === "ar" ? "إنشاء حساب" : "Create account"}</button>
+            <button class="primary" id="auth-register">${t.createAccount}</button>
             <button id="auth-guest">${t.guest}</button>
             <button id="auth-close">×</button>
           </div>
@@ -148,18 +172,18 @@ function render() {
             <button id="owner-refresh">${t.refresh}</button>
             <div id="owner-stats"></div>
             <form id="quota-form" class="account-form">
-              <strong>${language === "ar" ? "حصص الاستخدام" : "Usage quotas"}</strong>
-              <label>Free daily<input id="free-daily" type="number" min="0" max="100000" required /></label>
-              <label>Free monthly<input id="free-monthly" type="number" min="0" max="100000" required /></label>
-              <label>Guest daily<input id="guest-daily" type="number" min="0" max="100000" required /></label>
-              <label>Guest monthly<input id="guest-monthly" type="number" min="0" max="100000" required /></label>
-              <button class="primary">${language === "ar" ? "حفظ الحصص" : "Save quotas"}</button>
+              <strong>${t.quotas}</strong>
+              <label>${t.freeDaily}<input id="free-daily" type="number" min="0" max="100000" required /></label>
+              <label>${t.freeMonthly}<input id="free-monthly" type="number" min="0" max="100000" required /></label>
+              <label>${t.guestDaily}<input id="guest-daily" type="number" min="0" max="100000" required /></label>
+              <label>${t.guestMonthly}<input id="guest-monthly" type="number" min="0" max="100000" required /></label>
+              <button class="primary">${t.saveQuotas}</button>
             </form>
-            <h4>${language === "ar" ? "المستخدمون" : "Users"}</h4>
+            <h4>${t.users}</h4>
             <div class="admin-list" id="owner-users"></div>
-            <h4>${language === "ar" ? "سجل التدقيق" : "Audit log"}</h4>
+            <h4>${t.audit}</h4>
             <div class="admin-list" id="owner-audit"></div>
-            <h4>${language === "ar" ? "سجل الأخطاء" : "Error log"}</h4>
+            <h4>${t.errors}</h4>
             <div class="admin-list" id="owner-errors"></div>
           </section>
           <div class="status" id="account-status" role="status"></div>
@@ -187,13 +211,26 @@ function bindEvents() {
     localStorage.setItem("kf-language", language);
     render();
   };
-  document.querySelector("#menu-button").onclick = () => document.querySelector("#sidebar").classList.toggle("open");
+  document.querySelector("#menu-button").onclick = () => {
+    document.querySelector("#sidebar").classList.toggle("open");
+    document.querySelector("#sidebar-scrim").classList.toggle("hidden");
+  };
+  document.querySelector("#sidebar-scrim").onclick = () => {
+    document.querySelector("#sidebar").classList.remove("open");
+    document.querySelector("#sidebar-scrim").classList.add("hidden");
+  };
   document.querySelector("#new-chat").onclick = () => {
+    document.querySelector("#sidebar").classList.remove("open");
+    document.querySelector("#sidebar-scrim").classList.add("hidden");
     currentConversation = null;
     document.querySelector("#messages").innerHTML = "";
     document.querySelector("#welcome").classList.remove("hidden");
   };
-  document.querySelectorAll("[data-feature]").forEach((button) => button.onclick = () => selectFeature(button.dataset.feature));
+  document.querySelectorAll("[data-feature]").forEach((button) => button.onclick = () => {
+    document.querySelector("#sidebar").classList.remove("open");
+    document.querySelector("#sidebar-scrim").classList.add("hidden");
+    selectFeature(button.dataset.feature);
+  });
   document.querySelector("#send-button").onclick = sendMessage;
   document.querySelector("#prompt").onkeydown = (event) => {
     if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); sendMessage(); }
@@ -219,18 +256,26 @@ function bindEvents() {
 function selectFeature(feature) {
   mode = feature;
   document.querySelector("#welcome").classList.add("hidden");
-  const prompts = {
-    voice: "Starting a real-time voice session...",
-    image: "Describe the image you want to generate.",
-    video: "Describe the video you want to generate.",
-    analyze: "Attach an image or PDF, then describe what you want analyzed.",
-    writing: "Paste or describe what you want to write.",
-    coding: "Describe the code task or paste code to review.",
-    translate: "Enter the text to translate.",
-    math: "Share a math problem or school question to work through step by step.",
+  const prompts = language === "ar" ? {
+    image:"اكتب وصف الصورة التي تريد إنشاءها.",
+    video:"اكتب وصف الفيديو الذي تريد إنشاءه.",
+    analyze:"أرفق صورة أو ملف PDF، ثم اكتب ما تريد تحليله.",
+    writing:"اكتب النص أو صف المحتوى الذي تريد صياغته.",
+    coding:"صف مهمة البرمجة أو أرفق الكود لمراجعته.",
+    translate:"أدخل النص الذي تريد ترجمته.",
+    math:"أرسل مسألة أو سؤالًا دراسيًا لحله خطوة بخطوة.",
+  } : {
+    image:"Describe the image you want to generate.",
+    video:"Describe the video you want to generate.",
+    analyze:"Attach an image or PDF, then describe what you want analyzed.",
+    writing:"Paste or describe what you want to write.",
+    coding:"Describe the code task or paste code to review.",
+    translate:"Enter the text to translate.",
+    math:"Share a math problem or school question to work through step by step.",
+    chat:"Ask a question to begin your conversation.",
   };
   if (feature === "voice") toggleVoice();
-  else if (prompts[feature]) addMessage("assistant", prompts[feature]);
+  else if (prompts[feature]) addMessage("assistant",language === "ar" && feature === "chat" ? copy.ar.startChat : prompts[feature]);
 }
 
 function addMessage(role, content, html = false) {
@@ -449,6 +494,7 @@ function addAdminButton(parent, text, action) {
 
 async function refreshOwnerDashboard() {
   if (account?.role !== "owner") return;
+  const t = copy[language];
   const status = document.querySelector("#account-status");
   try {
     const [usersResponse,settingsResponse,statsResponse,auditResponse,errorsResponse] = await Promise.all([
@@ -470,19 +516,19 @@ async function refreshOwnerDashboard() {
     document.querySelector("#guest-daily").value = settings.guestDailyLimit;
     document.querySelector("#guest-monthly").value = settings.guestMonthlyLimit;
     document.querySelector("#owner-stats").textContent =
-      `Users ${stats.users} · Guests ${stats.guests} · Conversations ${stats.conversations} · Today ${stats.dailyUses} · Month ${stats.monthlyUses}`;
+      copy[language].dailyUsage(stats.users,stats.guests,stats.conversations,stats.dailyUses,stats.monthlyUses);
     const usersBox = document.querySelector("#owner-users");
     usersBox.replaceChildren();
     users.forEach((user) => {
-      const row = appendAdminText(usersBox,`${user.name} · ${user.email} · ${user.role}`);
-      addAdminButton(row,"Set role",async () => {
-        const role = window.prompt("Role (user, guest, or owner)",user.role);
+      const row = appendAdminText(usersBox,`${user.name} · ${user.email} · ${t.roleNames[user.role] || user.role}`);
+      addAdminButton(row,t.setRole,async () => {
+        const role = window.prompt(t.rolePrompt,user.role);
         if (role === null) return;
         await ownerRequest(`/api/admin/users/${user.id}/role`,{role});
       });
       if (user.role !== "owner") {
-        addAdminButton(row,"Delete",async () => {
-          if (!window.confirm(`Delete ${user.email}?`)) return;
+        addAdminButton(row,t.delete,async () => {
+          if (!window.confirm(t.deleteConfirm(user.email))) return;
           await ownerRequest(`/api/admin/users/${user.id}`,{}, "DELETE");
         });
       }
@@ -547,7 +593,11 @@ async function refreshConversations() {
       const button = document.createElement("button");
       button.className = "conversation";
       button.textContent = conversation.title;
-      button.onclick = () => loadConversation(conversation.id);
+      button.onclick = () => {
+        document.querySelector("#sidebar").classList.remove("open");
+        document.querySelector("#sidebar-scrim").classList.add("hidden");
+        loadConversation(conversation.id);
+      };
       container.appendChild(button);
     });
   } catch (error) {
