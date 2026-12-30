@@ -34,7 +34,7 @@ function shell() {
   app.innerHTML = `
     <div class="shell" data-language="${state.language}">
       <aside class="sidebar" id="sidebar">
-        <a class="brand" href="#/dashboard"><img src="/brand/logo.svg" alt="" /><div><b>KAIROFORGE <span>ULTRA</span></b><small>TITAN EDITION</small></div></a>
+        <a class="brand" href="#/dashboard"><img src="/brand/logo.svg" alt="" /><div><b class="titan-brand-title">KAIROFORGE <span>ULTRA</span></b><small>TITAN EDITION</small></div></a>
         <nav aria-label="${tr("Main","الرئيسية")}">${Object.entries(pages()).filter(([id]) => id !== "devtools" && (id !== "admin" || staff))
           .map(([id,[,name,label]]) => `<a href="#/${id}" data-page="${id}">${icon(name)}<span>${label}</span></a>`).join("")}</nav>
         <button class="ghost" id="logout">${icon("logout")}${tr("Sign out","تسجيل الخروج")}</button>
