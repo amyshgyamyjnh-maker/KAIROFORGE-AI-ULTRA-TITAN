@@ -10,7 +10,10 @@ export const state = {
 
 export const tr = (en,ar) => state.language === "ar" ? ar : en;
 
-export const apiBase = () => ((isNative && localStorage.getItem("kf-server")) || import.meta.env.VITE_API_URL || "").replace(/\/$/,"");
+// The installed app has no web origin of its own, so it needs a server address even when the build sets none.
+const NATIVE_DEFAULT = "https://kairoforge-ai-ultra-titan-production.up.railway.app";
+
+export const apiBase = () => ((isNative && localStorage.getItem("kf-server")) || import.meta.env.VITE_API_URL || (isNative ? NATIVE_DEFAULT : "")).replace(/\/$/,"");
 
 export const esc = (value) => String(value ?? "").replace(/[&<>"']/g,(c) => `&#${c.charCodeAt(0)};`);
 
