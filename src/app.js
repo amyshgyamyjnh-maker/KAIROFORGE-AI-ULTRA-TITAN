@@ -16,6 +16,9 @@ const copy = {
     newChat:"New chat", assistant:"Assistant", chat:"AI Chat", voice:"Real-time Voice",
     image:"Image Studio", video:"Video Studio", analyze:"Analyze", writing:"Writing",
     coding:"Coding", translate:"Translate", math:"Math & School", audio:"Audio", login:"Sign in",
+    summarize:"Summarize", rewrite:"Rewrite", proofread:"Proofread", email:"Email",
+    creative:"Creative", brainstorm:"Ideas", codeReview:"Code review", debug:"Debug",
+    explain:"Explain", study:"Study tutor", plan:"Planning", data:"Data analysis",
     account:"Account", welcome:"What can I help you build?", subtitle:"Chat, create, analyze, translate, and learn.",
     placeholder:"Ask anything...",
     signOut:"Sign out", guest:"Continue as guest", ownerDashboard:"Developer dashboard",
@@ -29,6 +32,7 @@ const copy = {
     deleteConfirm:(email)=>`Delete ${email}?`,
     startChat:"Ask a question to begin your conversation.",
     attach:"Attach a file", send:"Send message",
+    attachAudio:"Attach an audio file to transcribe it.",
     roleNames:{user:"User",guest:"Guest",owner:"Developer"},
     dailyUsage:(users,guests,conversations,daily,monthly)=>`Users ${users} · Guests ${guests} · Conversations ${conversations} · Today ${daily} · Month ${monthly}`,
     copyResult:"Copy", copied:"Copied", download:"Download",
@@ -46,6 +50,9 @@ const copy = {
     newChat:"محادثة جديدة", assistant:"المساعد", chat:"محادثة الذكاء", voice:"المحادثة الصوتية",
     image:"استوديو الصور", video:"استوديو الفيديو", analyze:"تحليل", writing:"كتابة",
     coding:"برمجة", translate:"ترجمة", math:"رياضيات ومدرسة", audio:"الصوت", login:"تسجيل الدخول",
+    summarize:"تلخيص", rewrite:"إعادة صياغة", proofread:"تدقيق لغوي", email:"رسائل البريد",
+    creative:"كتابة إبداعية", brainstorm:"أفكار", codeReview:"مراجعة الكود", debug:"تصحيح الأخطاء",
+    explain:"شرح", study:"مدرّس", plan:"تخطيط", data:"تحليل البيانات",
     account:"الحساب", welcome:"ماذا يمكنني مساعدتك في بناءه؟", subtitle:"تحدث وأنشئ وحلل وترجم وتعلم.",
     placeholder:"اسألني أي شيء...",
     signOut:"تسجيل الخروج", guest:"المتابعة كضيف", ownerDashboard:"لوحة المطور",
@@ -59,6 +66,7 @@ const copy = {
     deleteConfirm:(email)=>`هل تريد حذف ${email}؟`,
     startChat:"اكتب سؤالك لبدء المحادثة.",
     attach:"إرفاق ملف", send:"إرسال الرسالة",
+    attachAudio:"أرفق ملفًا صوتيًا لتحويله إلى نص.",
     roleNames:{user:"مستخدم",guest:"ضيف",owner:"مطوّر"},
     dailyUsage:(users,guests,conversations,daily,monthly)=>`المستخدمون ${users} · الضيوف ${guests} · المحادثات ${conversations} · اليوم ${daily} · الشهر ${monthly}`,
     copyResult:"نسخ", copied:"تم النسخ", download:"تنزيل",
@@ -179,6 +187,18 @@ function render() {
                 ${feature("translate","文",t.translate,t.languagePair)}
                 ${feature("math","∑",t.math,language === "ar" ? "شرح المسائل خطوة بخطوة" : "Step-by-step tutoring")}
                 ${feature("audio","♫",t.audio,language === "ar" ? "تحويل الصوت إلى نص" : "Transcribe audio files")}
+                ${feature("summarize","≡",t.summarize,language === "ar" ? "أبرز النقاط المهمة" : "Key points and takeaways")}
+                ${feature("rewrite","↻",t.rewrite,language === "ar" ? "حافظ على المعنى" : "Keep the original meaning")}
+                ${feature("proofread","✓",t.proofread,language === "ar" ? "قواعد وإملاء وعلامات" : "Grammar, spelling, punctuation")}
+                ${feature("email","✉",t.email,language === "ar" ? "رسائل احترافية" : "Clear professional emails")}
+                ${feature("creative","✧",t.creative,language === "ar" ? "قصص ونصوص أصلية" : "Original stories and copy")}
+                ${feature("brainstorm","✳",t.brainstorm,language === "ar" ? "خيارات متنوعة وعملية" : "Practical varied ideas")}
+                ${feature("code-review","⌘",t.codeReview,language === "ar" ? "ملاحظات قابلة للتنفيذ" : "Actionable code findings")}
+                ${feature("debug","⚙",t.debug,language === "ar" ? "حلّل الخطأ وأصلحه" : "Find and fix issues")}
+                ${feature("explain","◌",t.explain,language === "ar" ? "شرح حسب مستواك" : "Adapted to your experience")}
+                ${feature("study","▤",t.study,language === "ar" ? "شرح ومثال وتدريب" : "Learn with examples")}
+                ${feature("plan","☷",t.plan,language === "ar" ? "خطوات ومعايير إنجاز" : "Steps and completion checks")}
+                ${feature("data","▥",t.data,language === "ar" ? "استنتاجات مع توضيح الافتراضات" : "Findings and assumptions")}
               </div>
             </div>
             <div class="composer-wrap">
@@ -311,6 +331,18 @@ function selectFeature(feature) {
     translate:"أدخل النص الذي تريد ترجمته.",
     math:"أرسل مسألة أو سؤالًا دراسيًا لحله خطوة بخطوة.",
     audio:"أرفق ملفًا صوتيًا لتحويله إلى نص.",
+    summarize:"أرسل النص أو أرفق مستندًا لتلخيصه.",
+    rewrite:"أرسل النص وحدد الأسلوب الذي تريده.",
+    proofread:"أرسل النص لتدقيقه مع الحفاظ على أسلوبك.",
+    email:"اذكر المستلم والغرض والنبرة المطلوبة لصياغة البريد.",
+    creative:"صف القصة أو النص الإبداعي الذي تريد كتابته.",
+    brainstorm:"صف الموضوع أو الهدف لتوليد أفكار متنوعة.",
+    "code-review":"أرفق الكود أو الصقه هنا لطلب مراجعة عملية.",
+    debug:"صف المشكلة وأرفق الكود أو رسالة الخطأ.",
+    explain:"اذكر الموضوع ومستوى التفصيل الذي يناسبك.",
+    study:"اذكر الدرس أو المهارة التي تريد تعلمها.",
+    plan:"صف الهدف والقيود والموعد إن وجد.",
+    data:"أرفق بيانات نصية أو اشرح البيانات التي تريد تحليلها.",
   } : {
     image:"Describe the image you want to generate.",
     video:"Describe the video you want to generate.",
@@ -320,6 +352,18 @@ function selectFeature(feature) {
     translate:"Enter the text to translate.",
     math:"Share a math problem or school question to work through step by step.",
     audio:"Attach an audio file to transcribe it to text.",
+    summarize:"Paste text or attach a document to summarize.",
+    rewrite:"Paste the text and describe the style you want.",
+    proofread:"Paste your text for corrections that preserve your voice.",
+    email:"Describe the recipient, purpose, and tone for the email.",
+    creative:"Describe the story or creative copy you want to make.",
+    brainstorm:"Describe a topic or goal to generate varied ideas.",
+    "code-review":"Attach or paste code for an actionable review.",
+    debug:"Describe the issue and attach code or an error message.",
+    explain:"Name a topic and the level of detail you need.",
+    study:"Name the lesson or skill you want to learn.",
+    plan:"Describe your goal, constraints, and any deadline.",
+    data:"Attach text-based data or describe the data you want analyzed.",
     chat:"Ask a question to begin your conversation.",
   };
   if (feature === "voice") toggleVoice();
@@ -343,10 +387,50 @@ function escapeHtml(text) {
   return div.innerHTML;
 }
 
+function addSavedAssistantMessage(content) {
+  if (typeof content !== "string") {
+    return addMessage("assistant",String(content ?? ""));
+  }
+
+  const imageMatch = content.match(/^!\[Generated image\]\(([\s\S]+)\)$/);
+  if (imageMatch) {
+    const imageUrl = imageMatch[1].trim();
+    const isDataImage = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(imageUrl);
+    let isSecureUrl = false;
+    try {
+      const url = new URL(imageUrl);
+      isSecureUrl = url.protocol === "https:" && !url.username && !url.password;
+    } catch {
+      isSecureUrl = false;
+    }
+
+    if (imageUrl.length <= 16 * 1024 * 1024 && (isDataImage || isSecureUrl)) {
+      const bubble = addMessage("assistant","");
+      const image = document.createElement("img");
+      image.src = imageUrl;
+      image.alt = language === "ar" ? "صورة تم إنشاؤها" : "Generated image";
+      bubble.appendChild(image);
+      appendDownloadAction(bubble,imageUrl,"kairoforge-image.png");
+      return bubble;
+    }
+  }
+
+  const videoMatch = content.match(/^Video generation job ([A-Za-z0-9_-]+) started\.$/);
+  if (videoMatch) return monitorVideo(videoMatch[1]);
+
+  const bubble = addMessage("assistant",content);
+  appendTextActions(bubble,content);
+  return bubble;
+}
+
 async function sendMessage() {
   const input = document.querySelector("#prompt");
   const prompt = input.value.trim();
   if (!prompt && !attachment) return;
+  if (mode === "audio" && !attachment) {
+    addMessage("assistant",copy[language].attachAudio);
+    return;
+  }
   if (!token) {
     const guest = await continueAsGuest(false);
     if (!guest) return;
@@ -678,7 +762,10 @@ async function loadConversation(id) {
     const response = await api(`/api/conversations/${id}`);
     const messages = await readJson(response);
     if (!response.ok) throw new Error(messages.error || "Could not load conversation");
-    messages.forEach((message) => addMessage(message.role, message.content));
+    messages.forEach((message) => {
+      if (message.role === "assistant") addSavedAssistantMessage(message.content);
+      else addMessage(message.role,message.content);
+    });
   } catch (error) {
     addMessage("assistant",error.message || copy[language].apiUnavailable);
   }

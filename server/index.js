@@ -418,8 +418,21 @@ app.post("/api/chat", authRequired, async (req,res) => {
     coding:"You are a senior software engineer. Give correct, secure, practical code guidance.",
     translate:"You are a professional Arabic-English translator. Preserve meaning and natural style.",
     math:"You are a patient mathematics and school tutor. Explain steps clearly.",
+    summarize:"Summarize the supplied content faithfully. Prioritize key facts and preserve important caveats.",
+    rewrite:"Rewrite the supplied text for clarity and flow without changing its meaning.",
+    proofread:"Proofread the supplied text. Correct grammar, spelling, and punctuation while preserving the original voice.",
+    email:"Draft a clear, professional email using the context and tone requested by the user.",
+    creative:"Help create original stories, scenes, and creative copy that follow the user's constraints.",
+    brainstorm:"Generate practical, varied ideas and briefly explain the strongest options.",
+    "code-review":"Review the supplied code for correctness, security, maintainability, and edge cases. Explain actionable findings.",
+    debug:"Diagnose the supplied error or code behavior. State likely causes and provide a concrete corrected approach.",
+    explain:"Explain the requested topic clearly, adapting depth to the user's stated experience.",
+    study:"Act as a patient tutor. Teach the topic with a short explanation, an example, and a check for understanding.",
+    plan:"Turn the user's goal into an ordered, practical plan with dependencies and completion checks.",
+    data:"Analyze the supplied data or description. State assumptions and distinguish observations from conclusions.",
   };
-  const prefix = modePrompts[req.body.mode] ? `${modePrompts[req.body.mode]}\n\n` : "";
+  const requestedMode = typeof req.body.mode === "string" ? req.body.mode : "";
+  const prefix = Object.hasOwn(modePrompts,requestedMode) ? `${modePrompts[requestedMode]}\n\n` : "";
   let providerSucceeded = false;
   try {
     const text = await generateText(prefix + prompt);
