@@ -529,7 +529,9 @@ app.post("/api/chat", authRequired, async (req,res) => {
   const reservation = reserveUsage(req.user,res);
   if (!reservation) return;
   inFlight.add(fingerprint);
-  const prefix = Object.hasOwn(modePrompts,req.body.mode) ? `${modePrompts[req.body.mode]}\n\n` : "";
+  const tone = req.body.mode === "translate" ? "" :
+    `Reply in the language the user writes in. If the user writes in Arabic, answer in Arabic; when the message uses Iraqi dialect, answer in a warm Iraqi dialect. Never translate the user's message into another language unless the request is translation.\n\n`;
+  const prefix = `${tone}${Object.hasOwn(modePrompts,req.body.mode) ? `${modePrompts[req.body.mode]}\n\n` : ""}`;
   let providerSucceeded = false;
   try {
     const {text,provider,model} = await generateText(

@@ -1,4 +1,5 @@
 import "./styles.css";
+import "./infinity.css";
 import { state, tr, api, setSession, esc, empty, loading } from "./lib/core.js";
 import { icon } from "./lib/icons.js";
 import { mountWorkspace, setMode } from "./pages/workspace.js";
@@ -6,13 +7,17 @@ import { dashboard, tools, notifications, usage, status, help, about } from "./p
 import { projects, files, history, devtools } from "./pages/library.js";
 import { auth, profile, settings, security, signOut, applyPreferences } from "./pages/account.js";
 import { voicePage, stopVoice } from "./pages/voice.js";
+import { studioPage } from "./pages/studio.js";
+import { codeLab } from "./pages/codelab.js";
 import { admin } from "./pages/admin.js";
 
 const pages = () => ({
   dashboard:[dashboard,"dashboard",tr("Dashboard","لوحة التحكم")],
   workspace:[(view,mode) => { if (mode) setMode(mode); mountWorkspace(view); },"spark",tr("AI Workspace","مساحة الذكاء")],
   tools:[tools,"tools",tr("Tools Center","مركز الأدوات")],
-  voice:[voicePage,"mic",tr("Voice Assistant","المساعد الصوتي")],
+  studio:[studioPage,"image",tr("AI Studio","استوديو الصور")],
+  codelab:[codeLab,"code",tr("TITAN Code Lab","مختبر الكود")],
+  voice:[voicePage,"mic",tr("Live Voice","المكالمات الصوتية")],
   projects:[projects,"folder",tr("Projects","المشاريع")],
   files:[files,"file",tr("Files","الملفات")],
   history:[history,"history",tr("History","السجل")],
@@ -35,11 +40,13 @@ function shell() {
   const staff = ["owner","admin"].includes(state.account.role);
   app.innerHTML = `
     <div class="shell" data-language="${state.language}">
+      <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
       <aside class="sidebar" id="sidebar">
-        <a class="brand" href="#/dashboard"><img src="/brand/logo.svg" alt="" /><div><b class="titan-brand-title">KAIROFORGE <span>ULTRA</span></b><small>TITAN EDITION</small></div></a>
+        <a class="brand" href="#/dashboard"><img src="/brand/logo.svg" alt="" /><div><b class="titan-brand-title">KAIROFORGE <span>ULTRA</span></b><small>INFINITY · V3</small></div></a>
         <nav aria-label="${tr("Main","الرئيسية")}">${Object.entries(pages()).filter(([id]) => id !== "devtools" && (id !== "admin" || staff))
           .map(([id,[,name,label]]) => `<a href="#/${id}" data-page="${id}">${icon(name)}<span>${label}</span></a>`).join("")}</nav>
         <button class="ghost" id="logout">${icon("logout")}${tr("Sign out","تسجيل الخروج")}</button>
+        <small class="credit">${tr("Developer","المطور")}: <b>مصطفى المطور</b></small>
       </aside>
       <button class="backdrop" id="backdrop" aria-label="${tr("Close menu","إغلاق القائمة")}"></button>
       <main class="main">
@@ -52,6 +59,10 @@ function shell() {
         </header>
         <div class="content" id="content"></div>
       </main>
+      <nav class="mobile-nav" aria-label="${tr("Primary","الرئيسية")}">
+        ${[["dashboard","dashboard",tr("Home","الرئيسية")],["workspace","spark",tr("AI Chat","المحادثة")],["voice","mic",tr("Voice","الصوت")],["studio","image",tr("Studio","الاستوديو")],["codelab","code",tr("Code","الكود")]]
+          .map(([id,name,label]) => `<a href="#/${id}" data-mobile="${id}">${icon(name)}<span>${label}</span></a>`).join("")}
+      </nav>
     </div>`;
   const sidebar = app.querySelector("#sidebar");
   app.querySelector("#menu").onclick = () => sidebar.classList.toggle("open");
@@ -99,8 +110,9 @@ async function render() {
   if (!app.querySelector(`.shell[data-language="${state.language}"]`)) shell();
   const [draw,,label] = pages()[page];
   app.querySelector("#title").textContent = label;
-  document.title = `${label} · KAIROFORGE TITAN`;
+  document.title = `${label} · KAIROFORGE AI ULTRA — INFINITY EDITION`;
   app.querySelectorAll("[data-page]").forEach((link) => link.toggleAttribute("aria-current",link.dataset.page === page));
+  app.querySelectorAll("[data-mobile]").forEach((link) => link.toggleAttribute("aria-current",link.dataset.mobile === page));
   app.querySelector("#sidebar").classList.remove("open");
   const view = document.createElement("div");
   view.className = `view view-${page}`;
