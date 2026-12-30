@@ -100,10 +100,31 @@ Android requires the `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, and `INTERNET` per
 - Unconfigured providers return an explicit `503` configuration message.
 - Accounts, guest sessions, conversations, messages, usage, settings, audit logs, and sanitized error metadata persist in SQLite.
 - Fresh databases do not create legacy payment/points tables or account columns; existing legacy rows and columns are preserved without being exposed as active features.
-- Owner-only endpoints begin at `/api/admin`.
+- Administration endpoints begin at `/api/admin`.
+
+## Roles
+
+- `owner`: everything, including settings, roles, backups, provider tests and announcements.
+- `admin`: views and manages ordinary users only.
+- `user` / guest: their own chats, projects, files and account.
+
+Project storage limits: guest 5 MB, user 50 MB, admin 200 MB, owner 500 MB; 2 MB per file.
+
+## Backups and restore
+
+The owner creates and downloads backups from the Admin page. They are stored in `backups/` beside the database (on the Railway volume), and the 7 newest manual backups are kept. A `premigration` copy is taken automatically before the one schema change to an existing database.
+
+To restore:
+
+1. Download a backup from the Admin page and keep a copy of the current database.
+2. Stop the server.
+3. Replace the file at `DATABASE_PATH` with the backup and delete the `-wal` and `-shm` files beside it.
+4. Start the server and check `/api/health`.
+
+A backup on the same volume does not protect against losing the volume, so keep downloaded copies elsewhere.
 
 ## Owner configuration
 
-Set `OWNER_EMAIL` and `OWNER_PASSWORD` before the first server start. The configured account is synchronized to the owner role and configured password on startup.
+Set `OWNER_EMAIL` and `OWNER_PASSWORD` before the first server start. The account is created only if it does not exist. An existing account is never given a new password; it is promoted to owner only if its password already equals `OWNER_PASSWORD`.
 
 The owner support Telegram handle from the product brief is `@V6v5V`.
