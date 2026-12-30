@@ -64,7 +64,7 @@ export function codeLab(view) {
     $("#lab-stats").innerHTML = `<span class="pill added">+${added}</span><span class="pill removed">−${removed}</span>${truncated ? `<span class="pill">${tr("diff shortened","الفرق مختصر")}</span>` : ""}${data.changed ? "" : `<span class="pill">${tr("no change suggested","لا يوجد تغيير مقترح")}</span>`}`;
     $("#lab-diff").innerHTML = `<div class="diff-list">${lines.map((line) => {
       const kind = line.kind || line.type;
-      const text = line.text ?? line.content ?? "";
+      const text = line.text ?? line.content ?? line.line ?? "";
       return `<pre class="diff-line ${esc(kind)}"><b>${kind === "add" ? "+" : kind === "del" ? "−" : " "}</b><span>${esc(text)}</span></pre>`;
     }).join("")}</div>`;
     applyButton.disabled = !data.changed;
