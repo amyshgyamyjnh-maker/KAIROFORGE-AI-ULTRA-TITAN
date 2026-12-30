@@ -7,6 +7,7 @@ export function projects(view,id) {
   if (id) return project(view,id);
   load(view,() => api("/api/projects"),(items) => {
     view.innerHTML = `
+      <div class="search-row"><label class="search-box">${icon("search")}<input id="filter" type="search" placeholder="${tr("Search projects","ابحث في المشاريع")}" aria-label="${tr("Search projects","ابحث في المشاريع")}" /></label></div>
       <form class="card inline-form" id="new-project">
         <input name="name" placeholder="${tr("Project name","اسم المشروع")}" maxlength="80" required />
         <input name="description" placeholder="${tr("Description (optional)","الوصف (اختياري)")}" maxlength="500" />
@@ -15,6 +16,7 @@ export function projects(view,id) {
       ${items.length ? `<div class="grid tools">${items.map((item) => `<a class="card tool" href="#/projects/${item.id}"><span class="tool-icon">${icon("folder")}</span><strong dir="auto">${esc(item.name)}</strong><p dir="auto">${esc(item.description)}</p><small>${item.files} ${tr("files","ملفات")} · ${bytes(item.size)}</small></a>`).join("")}</div>`
         : empty(tr("No projects yet. Create your first one.","لا توجد مشاريع بعد. أنشئ أول مشروع."))}`;
     const form = view.querySelector("#new-project");
+    bindSearch(view,".grid.tools .tool");
     form.onsubmit = (event) => {
       event.preventDefault();
       run(form,async () => {
@@ -23,6 +25,15 @@ export function projects(view,id) {
       });
     };
   });
+}
+
+function bindSearch(view,rowSelector) {
+  const input = view.querySelector("#filter");
+  if (!input) return;
+  input.oninput = () => {
+    const query = input.value.trim().toLowerCase();
+    view.querySelectorAll(rowSelector).forEach((row) => row.classList.toggle("hidden",Boolean(query) && !row.textContent.toLowerCase().includes(query)));
+  };
 }
 
 function fileRows(items,showProject) {
@@ -95,8 +106,9 @@ export function files(view,id) {
   load(view,() => api("/api/files"),(data) => {
     view.innerHTML = `<article class="card"><h3>${tr("Storage","المساحة")}: ${bytes(data.used)} / ${bytes(data.limit)}</h3><progress max="${data.limit}" value="${data.used}"></progress>
       <small>${tr("Up to 2 MB per file","حتى 2 م.ب للملف")} · ${data.types.join(" ")}</small></article>
-      ${data.files.length ? fileRows(data.files,true) : empty(tr("No files yet. Add them inside a project.","لا توجد ملفات بعد. أضفها داخل مشروع."))}`;
+      ${data.files.length ? `<div class="search-row"><label class="search-box">${icon("search")}<input id="filter" type="search" placeholder="${tr("Search files","ابحث في الملفات")}" aria-label="${tr("Search files","ابحث في الملفات")}" /></label></div>${fileRows(data.files,true)}` : empty(tr("No files yet. Add them inside a project.","لا توجد ملفات بعد. أضفها داخل مشروع."))}`;
     bindFileRows(view,() => files(view));
+    bindSearch(view,".rows li");
   });
 }
 
