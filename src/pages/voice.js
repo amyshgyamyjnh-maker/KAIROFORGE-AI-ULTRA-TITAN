@@ -91,7 +91,7 @@ export function voicePage(view) {
 
       <article class="card glass">
         <h3>${icon("history")}${tr("Call history","سجل المكالمات")}</h3>
-        <div id="vhistory">${empty(tr("No calls yet.","لا توجد مكالمات بعد.",""))}</div>
+        <div id="vhistory">${empty(tr("No calls yet.","لا توجد مكالمات بعد."))}</div>
       </article>
     </section>`;
 
@@ -200,7 +200,6 @@ export function voicePage(view) {
     clean();
     if (wasActive) history();
   };
-  view.querySelector("#vhistory").addEventListener("click",() => {});
 
   form.oninput = () => {
     options = normalizeOptions(Object.fromEntries(new FormData(form)));

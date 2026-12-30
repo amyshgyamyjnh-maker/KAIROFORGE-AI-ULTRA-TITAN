@@ -42,7 +42,7 @@ export function parseVoiceCommand(text) {
   return null;
 }
 
-function rmsLevel(pcm) {
+export function rmsLevel(pcm) {
   if (!pcm.length) return 0;
   let sum = 0;
   for (let i = 0; i < pcm.length; i++) { const v = pcm[i]; sum += v * v; }
