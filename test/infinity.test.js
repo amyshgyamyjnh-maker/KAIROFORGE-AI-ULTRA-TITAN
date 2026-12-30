@@ -40,7 +40,6 @@ test("voice options default to an Iraqi female voice and lock the no-translation
 
 test("spoken commands and client option clamping", async () => {
   globalThis.window = {};
-  globalThis.navigator = {language:"ar-IQ"};
   globalThis.localStorage = {getItem:() => null,setItem() {},removeItem() {}};
   const client = await import("../src/lib/voice.js");
   assert.deepEqual(client.parseVoiceCommand("تكلمي أسرع شوي"),{speed:0.2});
@@ -238,6 +237,6 @@ test("image gallery, live voice sessions/history and code lab are real, private 
   assert.equal(foundProjects.data[0].name,"Lab Alpha");
   assert.equal((await call("/api/projects?q=Lab",{token:bob})).data.length,0);
   const foundFiles = await call("/api/files?q=main",{token:alice});
-  assert.ok(foundFiles.data.some((file) => file.name === "main.js"));
-  assert.equal((await call("/api/files?q=main",{token:bob})).data.length,0);
+  assert.ok(foundFiles.data.files.some((file) => file.name === "main.js"));
+  assert.equal((await call("/api/files?q=main",{token:bob})).data.files.length,0);
 });
