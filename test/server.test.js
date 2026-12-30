@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import path from "node:path";
 import os from "node:os";
-import {rmSync} from "node:fs";
+import {existsSync,mkdtempSync,rmSync} from "node:fs";
 import {DatabaseSync} from "node:sqlite";
 import {fileURLToPath} from "node:url";
 
@@ -87,6 +87,7 @@ test("API auth, authorization, AI routes, account persistence and admin actions"
       OWNER_PASSWORD:"OwnerPassword123!",
       GEMINI_API_KEY:"test-gemini-key",
       OPENAI_API_KEY:"test-openai-key",
+      OPENAI_VIDEO_API_BASE:"https://api.openai.com/v1",
     },
     stdio:["ignore","ignore","pipe"],
   });
@@ -101,7 +102,7 @@ test("API auth, authorization, AI routes, account persistence and admin actions"
   await waitForServer(server,endpoint(port,"/api/health"));
 
   const health = await fetch(endpoint(port,"/api/health")).then((response) => response.json());
-  assert.deepEqual(health,{status:"ok",database:"ok",geminiConfigured:true,openAiConfigured:true});
+  assert.deepEqual(health,{status:"ok",database:"ok",geminiConfigured:true,openAiConfigured:true,videoAvailable:true});
 
   const ownerLogin = await jsonRequest(port,"/api/auth/login",{
     method:"POST",body:{email:"owner@example.com",password:"OwnerPassword123!"},
@@ -325,4 +326,51 @@ test("production server refuses unsafe security defaults", async () => {
   });
   const exitCode = await new Promise((resolve) => result.once("exit",resolve));
   assert.equal(exitCode,1);
+});
+
+test("Railway defaults: public domain origin, volume database, request errors, video unavailable, port conflict", async (t) => {
+  const port = 18789;
+  const volume = mkdtempSync(path.join(os.tmpdir(),"kairoforge-volume-"));
+  const env = {
+    ...process.env,
+    NODE_ENV:"production",
+    PORT:String(port),
+    JWT_SECRET:"test-secret-at-least-32-characters-long",
+    APP_ORIGIN:"",
+    DATABASE_PATH:"",
+    RAILWAY_PUBLIC_DOMAIN:"app.example.test",
+    RAILWAY_VOLUME_MOUNT_PATH:volume,
+    OPENAI_API_KEY:"test-openai-key",
+    OPENAI_VIDEO_API_BASE:"",
+  };
+  const start = () => spawn(process.execPath,[path.join(root,"server/index.js")],{cwd:root,env,stdio:"ignore"});
+  const server = start();
+  t.after(async () => {
+    if (server.exitCode === null) {
+      const exited = new Promise((resolve) => server.once("exit",resolve));
+      server.kill("SIGTERM");
+      await exited;
+    }
+    rmSync(volume,{recursive:true,force:true});
+  });
+  await waitForServer(server,endpoint(port,"/api/health"));
+  assert.ok(existsSync(path.join(volume,"kairoforge.sqlite")));
+
+  const allowed = await fetch(endpoint(port,"/api/health"),{headers:{Origin:"https://app.example.test"}});
+  assert.equal(allowed.headers.get("access-control-allow-origin"),"https://app.example.test");
+
+  const raw = (body) => fetch(endpoint(port,"/api/auth/login"),{
+    method:"POST",headers:{"Content-Type":"application/json"},body,
+  });
+  assert.equal((await raw("{not json")).status,400);
+  assert.equal((await raw(JSON.stringify({email:"a".repeat(3_000_000)}))).status,413);
+  assert.equal((await fetch(endpoint(port,"/api/auth/register"),{method:"POST"})).status,400);
+
+  const guest = await jsonRequest(port,"/api/auth/guest",{method:"POST",body:{}});
+  const video = await jsonRequest(port,"/api/video",{method:"POST",token:guest.data.token,body:{prompt:"x"}});
+  assert.equal(video.response.status,503);
+  assert.match(video.data.error,/retired/);
+
+  const second = start();
+  assert.equal(await new Promise((resolve) => second.once("exit",resolve)),1);
 });

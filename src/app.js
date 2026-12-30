@@ -9,6 +9,8 @@ let attachment = null;
 let voicePeer = null;
 let voiceStream = null;
 let mode = "chat";
+let busy = false;
+let videoAvailable = true;
 const apiBase = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
 
 const copy = {
@@ -29,6 +31,21 @@ const copy = {
     videoPending:"Video generation is processing",
     videoReady:"Your video is ready.",
     apiUnavailable:"Could not reach the server. Check your API URL and connection.",
+    thinking:"Working…", requestFailed:"Request failed", error:"Error",
+    voiceStarted:"Voice session active. Speak naturally; use the microphone button to end.",
+    voiceEnded:"Voice session ended.", voiceError:"Voice error", micUnsupported:"This browser cannot use the microphone here.",
+    deleteChat:"Delete conversation", deleteConfirm:"Delete this conversation?",
+    signInOrRegister:"Sign in / create account",
+    videoUnavailable:"Video generation is currently unavailable: the video provider (OpenAI) retired this service.",
+    unavailable:"Currently unavailable", attach:"Attach file", closeMenu:"Close menu",
+    imagePrompt:"Describe the image you want to generate.",
+    videoPrompt:"Describe the video you want to generate.",
+    analyzePrompt:"Attach an image, PDF or text file, then describe what you want analyzed.",
+    writingPrompt:"Paste or describe what you want to write.",
+    codingPrompt:"Describe the code task or paste code to review.",
+    translatePrompt:"Enter the text to translate.",
+    mathPrompt:"Share a math problem or school question to work through step by step.",
+    setRole:"Set role", delete:"Delete", unlimited:"Unlimited", today:"today", month:"month",
   },
   ar: {
     newChat:"محادثة جديدة", assistant:"المساعد", chat:"محادثة الذكاء", voice:"المحادثة الصوتية",
@@ -47,18 +64,52 @@ const copy = {
     videoPending:"جارٍ تجهيز الفيديو",
     videoReady:"الفيديو جاهز.",
     apiUnavailable:"تعذر الاتصال بالخادم. تحقق من رابط API والاتصال.",
+    thinking:"جارٍ العمل…", requestFailed:"فشل الطلب", error:"خطأ",
+    voiceStarted:"المحادثة الصوتية تعمل. تحدث بشكل طبيعي، واضغط زر الميكروفون للإنهاء.",
+    voiceEnded:"انتهت المحادثة الصوتية.", voiceError:"خطأ صوتي", micUnsupported:"لا يمكن لهذا المتصفح استخدام الميكروفون هنا.",
+    deleteChat:"حذف المحادثة", deleteConfirm:"هل تريد حذف هذه المحادثة؟",
+    signInOrRegister:"تسجيل الدخول / إنشاء حساب",
+    videoUnavailable:"إنشاء الفيديو غير متاح حالياً: مزوّد الفيديو (OpenAI) أوقف هذه الخدمة.",
+    unavailable:"غير متاح حالياً", attach:"إرفاق ملف", closeMenu:"إغلاق القائمة",
+    imagePrompt:"صف الصورة التي تريد إنشاءها.",
+    videoPrompt:"صف الفيديو الذي تريد إنشاءه.",
+    analyzePrompt:"أرفق صورة أو ملف PDF أو ملفاً نصياً، ثم صف ما تريد تحليله.",
+    writingPrompt:"الصق أو صف ما تريد كتابته.",
+    codingPrompt:"صف المهمة البرمجية أو الصق الكود لمراجعته.",
+    translatePrompt:"أدخل النص المراد ترجمته.",
+    mathPrompt:"اكتب المسألة أو السؤال الدراسي لنحله خطوة بخطوة.",
+    setRole:"تغيير الدور", delete:"حذف", unlimited:"غير محدود", today:"اليوم", month:"الشهر",
   }
 };
 
-function api(path, options = {}) {
-  return fetch(`${apiBase}${path}`, {
-    ...options,
-    headers: {
-      ...(options.body instanceof FormData ? {} : {"Content-Type":"application/json"}),
-      ...(token ? {Authorization:`Bearer ${token}`} : {}),
-      ...options.headers,
-    },
-  });
+async function api(path, options = {}) {
+  const sentToken = token;
+  let response;
+  try {
+    response = await fetch(`${apiBase}${path}`, {
+      ...options,
+      headers: {
+        ...(options.body instanceof FormData ? {} : {"Content-Type":"application/json"}),
+        ...(token ? {Authorization:`Bearer ${token}`} : {}),
+        ...options.headers,
+      },
+    });
+  } catch {
+    throw new Error(copy[language].apiUnavailable);
+  }
+  // An expired or deleted session signs the user out instead of failing every request.
+  if (response.status === 401 && sentToken && sentToken === token && !path.startsWith("/api/auth/")) {
+    clearSession();
+    render();
+  }
+  return response;
+}
+
+function clearSession() {
+  token = "";
+  account = null;
+  currentConversation = null;
+  localStorage.removeItem("kf-token");
 }
 
 async function readJson(response) {
@@ -71,6 +122,9 @@ async function readJson(response) {
 
 function render() {
   const t = copy[language];
+  // Re-rendering (language, sign-in) must not wipe the chat or the draft.
+  const previousMessages = [...(document.querySelector("#messages")?.children || [])];
+  const draft = document.querySelector("#prompt")?.value || "";
   document.documentElement.lang = language;
   document.documentElement.dir = language === "ar" ? "rtl" : "ltr";
   document.querySelector("#app").innerHTML = `
@@ -85,10 +139,11 @@ function render() {
         </div>
         <div class="usage" id="usage"></div>
       </aside>
+      <button class="sidebar-backdrop" id="sidebar-backdrop" aria-label="${t.closeMenu}"></button>
       <main class="main">
         <header class="topbar">
           <button class="icon-button" id="menu-button">☰</button>
-          <div>${t.assistant}</div>
+          <div id="mode-title">${mode === "chat" ? t.assistant : t[mode]}</div>
           <div class="topbar-actions">
             <button class="lang-button" id="lang-button">${language === "en" ? "العربية" : "English"}</button>
             <button class="icon-button" id="login-button">${token ? t.account : t.login}</button>
@@ -104,7 +159,7 @@ function render() {
                 ${feature("chat","💬",t.chat,t.general)}
                 ${feature("voice","◉",t.voice,t.liveMic)}
                 ${feature("image","▧",t.image,t.generateImages)}
-                ${feature("video","▶",t.video,t.generateVideos)}
+                ${feature("video","▶",t.video,videoAvailable ? t.generateVideos : t.unavailable)}
                 ${feature("analyze","⌕",t.analyze,t.analyzeFiles)}
                 ${feature("writing","✎",t.writing,t.draftImprove)}
                 ${feature("coding","‹›",t.coding,t.codeDebug)}
@@ -115,7 +170,7 @@ function render() {
             <div class="composer-wrap">
               <div class="attachment-name" id="attachment-name"></div>
               <div class="composer">
-                <button class="tool-button" id="attach-button" title="Attach file">＋</button>
+                <button class="tool-button" id="attach-button" title="${t.attach}">＋</button>
                 <textarea id="prompt" rows="1" placeholder="${t.placeholder}"></textarea>
                 <button class="tool-button" id="voice-button" title="${t.voice}">◉</button>
                 <button class="send-button" id="send-button">➤</button>
@@ -164,6 +219,7 @@ function render() {
           </section>
           <div class="status" id="account-status" role="status"></div>
           <div class="modal-actions">
+            <button id="upgrade-button" class="primary hidden">${t.signInOrRegister}</button>
             <button id="logout-button">${t.signOut}</button>
             <button id="account-close">×</button>
           </div>
@@ -171,6 +227,13 @@ function render() {
       </div>
     </div>
   `;
+  if (previousMessages.length) {
+    document.querySelector("#messages").append(...previousMessages);
+    document.querySelector("#welcome").classList.add("hidden");
+  }
+  document.querySelector("#prompt").value = draft;
+  if (attachment) document.querySelector("#attachment-name").textContent = `📎 ${attachment.name}`;
+  if (voicePeer) document.querySelector("#voice-button").classList.add("recording");
   bindEvents();
   refreshConversations();
   refreshUsage();
@@ -188,11 +251,8 @@ function bindEvents() {
     render();
   };
   document.querySelector("#menu-button").onclick = () => document.querySelector("#sidebar").classList.toggle("open");
-  document.querySelector("#new-chat").onclick = () => {
-    currentConversation = null;
-    document.querySelector("#messages").innerHTML = "";
-    document.querySelector("#welcome").classList.remove("hidden");
-  };
+  document.querySelector("#sidebar-backdrop").onclick = closeSidebar;
+  document.querySelector("#new-chat").onclick = resetChat;
   document.querySelectorAll("[data-feature]").forEach((button) => button.onclick = () => selectFeature(button.dataset.feature));
   document.querySelector("#send-button").onclick = sendMessage;
   document.querySelector("#prompt").onkeydown = (event) => {
@@ -202,10 +262,19 @@ function bindEvents() {
   document.querySelector("#file-input").onchange = (event) => {
     attachment = event.target.files[0] || null;
     document.querySelector("#attachment-name").textContent = attachment ? `📎 ${attachment.name}` : "";
+    event.target.value = "";
   };
   document.querySelector("#voice-button").onclick = toggleVoice;
   document.querySelector("#login-button").onclick = openAuth;
-  document.querySelector("#account-button").onclick = openAuth;
+  document.querySelector("#account-button").onclick = () => { closeSidebar(); openAuth(); };
+  document.querySelector("#upgrade-button").onclick = () => {
+    document.querySelector("#account-panel").classList.add("hidden");
+    document.querySelector("#auth-fields").classList.remove("hidden");
+    document.querySelector("#auth-title").textContent = copy[language].login;
+  };
+  document.querySelector("#auth-password").onkeydown = (event) => {
+    if (event.key === "Enter") authenticate("login");
+  };
   document.querySelector("#auth-close").onclick = () => document.querySelector("#auth-modal").classList.add("hidden");
   document.querySelector("#auth-login").onclick = () => authenticate("login");
   document.querySelector("#auth-register").onclick = () => authenticate("register");
@@ -216,21 +285,38 @@ function bindEvents() {
   document.querySelector("#quota-form").onsubmit = saveQuotas;
 }
 
+function closeSidebar() {
+  document.querySelector("#sidebar")?.classList.remove("open");
+}
+
+function setMode(next) {
+  mode = next;
+  const title = document.querySelector("#mode-title");
+  if (title) title.textContent = mode === "chat" ? copy[language].assistant : copy[language][mode];
+}
+
+function resetChat() {
+  currentConversation = null;
+  attachment = null;
+  stopVoice();
+  setMode("chat");
+  closeSidebar();
+  document.querySelector("#messages").innerHTML = "";
+  document.querySelector("#attachment-name").textContent = "";
+  document.querySelector("#prompt").value = "";
+  document.querySelector("#welcome").classList.remove("hidden");
+}
+
 function selectFeature(feature) {
-  mode = feature;
+  if (feature === "voice") return toggleVoice();
+  setMode(feature);
   document.querySelector("#welcome").classList.add("hidden");
-  const prompts = {
-    voice: "Starting a real-time voice session...",
-    image: "Describe the image you want to generate.",
-    video: "Describe the video you want to generate.",
-    analyze: "Attach an image or PDF, then describe what you want analyzed.",
-    writing: "Paste or describe what you want to write.",
-    coding: "Describe the code task or paste code to review.",
-    translate: "Enter the text to translate.",
-    math: "Share a math problem or school question to work through step by step.",
-  };
-  if (feature === "voice") toggleVoice();
-  else if (prompts[feature]) addMessage("assistant", prompts[feature]);
+  if (feature === "video" && !videoAvailable) {
+    addMessage("assistant", copy[language].videoUnavailable);
+  } else if (feature !== "chat") {
+    addMessage("assistant", copy[language][`${feature}Prompt`]);
+  }
+  document.querySelector("#prompt").focus();
 }
 
 function addMessage(role, content, html = false) {
@@ -251,47 +337,68 @@ function escapeHtml(text) {
 }
 
 async function sendMessage() {
-  const input = document.querySelector("#prompt");
-  const prompt = input.value.trim();
-  if (!prompt && !attachment) return;
-  if (!token) {
-    const guest = await continueAsGuest(false);
-    if (!guest) return;
-  }
-  addMessage("user", prompt || `Analyze ${attachment.name}`);
-  input.value = "";
-
+  const prompt = document.querySelector("#prompt").value.trim();
+  if (busy || (!prompt && !attachment)) return;
+  setBusy(true);
   try {
-    let response;
-    if (attachment) {
-      const form = new FormData();
-      form.append("file", attachment);
-      form.append("prompt", prompt || "Analyze this file in detail.");
-      form.append("conversationId", currentConversation || "");
-      response = await api("/api/analyze", {method:"POST", body:form});
-      attachment = null;
-      document.querySelector("#attachment-name").textContent = "";
-    } else if (mode === "image") {
-      response = await api("/api/image", {method:"POST", body:JSON.stringify({prompt})});
-    } else if (mode === "video") {
-      response = await api("/api/video", {method:"POST", body:JSON.stringify({prompt})});
-    } else {
-      response = await api("/api/chat", {method:"POST", body:JSON.stringify({
-        prompt, mode, conversationId:currentConversation
-      })});
+    if (!token && !(await continueAsGuest(false))) {
+      addMessage("assistant", copy[language].apiUnavailable);
+      return;
     }
-    const data = await readJson(response);
-    if (!response.ok) throw new Error(data.error || "Request failed");
-    currentConversation = data.conversationId || currentConversation;
-    if (data.imageUrl) addMessage("assistant", `Generated image:<br><img src="${escapeHtml(data.imageUrl)}" alt="Generated image">`, true);
-    else if (data.videoUrl) addMessage("assistant", `Generated video:<br><video controls src="${escapeHtml(data.videoUrl)}"></video>`, true);
-    else addMessage("assistant", data.text || data.message);
-    if (data.jobId) monitorVideo(data.jobId);
+    const file = attachment;
+    const conversationId = currentConversation;
+    addMessage("user", prompt || `${copy[language].analyze}: ${file.name}`);
+    document.querySelector("#prompt").value = "";
+    const pending = addMessage("assistant", copy[language].thinking);
+    try {
+      let response;
+      if (file) {
+        const form = new FormData();
+        form.append("file", file);
+        form.append("prompt", prompt || "Analyze this file in detail.");
+        form.append("conversationId", conversationId || "");
+        response = await api("/api/analyze", {method:"POST", body:form});
+      } else {
+        const path = mode === "image" ? "/api/image" : mode === "video" ? "/api/video" : "/api/chat";
+        response = await api(path, {method:"POST", body:JSON.stringify({prompt, mode, conversationId})});
+      }
+      const data = await readJson(response);
+      if (!response.ok) throw new Error(data.error || copy[language].requestFailed);
+      if (file && attachment === file) {
+        attachment = null;
+        document.querySelector("#attachment-name").textContent = "";
+      }
+      // The user may have opened another chat while waiting.
+      if (!pending.isConnected) return;
+      currentConversation = data.conversationId || currentConversation;
+      pending.parentElement.remove();
+      if (data.imageUrl) addImage(data.imageUrl);
+      else addMessage("assistant", data.text || data.message);
+      if (data.jobId) monitorVideo(data.jobId);
+    } catch (error) {
+      pending.textContent = `${copy[language].error}: ${error.message}`;
+      const input = document.querySelector("#prompt");
+      if (!input.value) input.value = prompt;
+    }
     refreshConversations();
     refreshUsage();
-  } catch (error) {
-    addMessage("assistant", `Error: ${error.message}`);
+  } finally {
+    setBusy(false);
   }
+}
+
+function setBusy(value) {
+  busy = value;
+  const button = document.querySelector("#send-button");
+  if (button) button.disabled = value;
+}
+
+function addImage(url) {
+  const bubble = addMessage("assistant", "");
+  const image = document.createElement("img");
+  image.alt = "Generated image";
+  image.src = url;
+  bubble.appendChild(image);
 }
 
 async function monitorVideo(jobId) {
@@ -332,6 +439,7 @@ async function openAuth() {
   document.querySelector("#auth-modal").classList.remove("hidden");
   document.querySelector("#auth-fields").classList.toggle("hidden",Boolean(token));
   document.querySelector("#account-panel").classList.toggle("hidden",!token);
+  document.querySelector("#upgrade-button").classList.toggle("hidden",account?.role !== "guest");
   document.querySelector("#auth-title").textContent = token ? copy[language].account : copy[language].login;
   if (token && !account) await refreshAccount();
 }
@@ -348,6 +456,8 @@ async function authenticate(action) {
     if (!response.ok) throw new Error(data.error || "Authentication failed");
     token = data.token;
     account = data.user;
+    currentConversation = null;
+    document.querySelector("#messages").innerHTML = "";
     localStorage.setItem("kf-token", token);
     document.querySelector("#auth-modal").classList.add("hidden");
     render();
@@ -375,10 +485,8 @@ async function continueAsGuest(closeModal = true) {
 
 function logout() {
   if (!window.confirm(copy[language].logoutConfirm)) return;
-  token = "";
-  account = null;
-  currentConversation = null;
-  localStorage.removeItem("kf-token");
+  resetChat();
+  clearSession();
   document.querySelector("#auth-modal").classList.add("hidden");
   render();
 }
@@ -387,18 +495,13 @@ async function refreshAccount() {
   if (!token) return;
   try {
     const response = await api("/api/me");
-    if (response.status === 401) {
-      token = "";
-      account = null;
-      localStorage.removeItem("kf-token");
-      render();
-      return;
-    }
+    if (response.status === 401) return;
     const data = await readJson(response);
     if (!response.ok) throw new Error(data.error || copy[language].accountLoadFailed);
     account = data;
     const summary = document.querySelector("#account-summary");
     if (summary) summary.textContent = `${account.name} · ${account.role === "guest" ? copy[language].guest : account.email}`;
+    document.querySelector("#upgrade-button")?.classList.toggle("hidden",account.role !== "guest");
     document.querySelector("#auth-fields")?.classList.add("hidden");
     document.querySelector("#account-panel")?.classList.remove("hidden");
     document.querySelector("#auth-title").textContent = copy[language].account;
@@ -475,14 +578,14 @@ async function refreshOwnerDashboard() {
     usersBox.replaceChildren();
     users.forEach((user) => {
       const row = appendAdminText(usersBox,`${user.name} · ${user.email} · ${user.role}`);
-      addAdminButton(row,"Set role",async () => {
-        const role = window.prompt("Role (user, guest, or owner)",user.role);
+      addAdminButton(row,copy[language].setRole,async () => {
+        const role = window.prompt(`${copy[language].setRole} (user, guest, owner)`,user.role);
         if (role === null) return;
         await ownerRequest(`/api/admin/users/${user.id}/role`,{role});
       });
       if (user.role !== "owner") {
-        addAdminButton(row,"Delete",async () => {
-          if (!window.confirm(`Delete ${user.email}?`)) return;
+        addAdminButton(row,copy[language].delete,async () => {
+          if (!window.confirm(`${copy[language].delete} ${user.email}?`)) return;
           await ownerRequest(`/api/admin/users/${user.id}`,{}, "DELETE");
         });
       }
@@ -527,8 +630,8 @@ async function refreshUsage() {
     const data = await readJson(response);
     if (!response.ok) throw new Error(data.error || copy[language].accountLoadFailed);
     usage.textContent = data.unlimited
-      ? `${copy[language].owner} · Unlimited`
-      : `${copy[language].free} · ${data.remainingToday} / ${data.limit} today · ${data.remainingThisMonth} / ${data.monthlyLimit} month`;
+      ? `${copy[language].owner} · ${copy[language].unlimited}`
+      : `${copy[language].free} · ${data.remainingToday} / ${data.limit} ${copy[language].today} · ${data.remainingThisMonth} / ${data.monthlyLimit} ${copy[language].month}`;
   } catch {
     usage.textContent = copy[language].apiUnavailable;
   }
@@ -537,61 +640,100 @@ async function refreshUsage() {
 async function refreshConversations() {
   const container = document.querySelector("#conversations");
   if (!container) return;
-  container.innerHTML = "";
-  if (!token) return;
+  if (!token) { container.innerHTML = ""; return; }
   try {
     const response = await api("/api/conversations");
     const conversations = await readJson(response);
     if (!response.ok) throw new Error(conversations.error || "Could not load conversations");
+    container.innerHTML = "";
     conversations.forEach((conversation) => {
       const button = document.createElement("button");
       button.className = "conversation";
       button.textContent = conversation.title;
       button.onclick = () => loadConversation(conversation.id);
-      container.appendChild(button);
+      const remove = document.createElement("button");
+      remove.className = "conversation-delete";
+      remove.textContent = "×";
+      remove.title = copy[language].deleteChat;
+      remove.setAttribute("aria-label", `${copy[language].deleteChat}: ${conversation.title}`);
+      remove.onclick = () => deleteConversation(conversation.id);
+      const row = document.createElement("div");
+      row.className = "conversation-row";
+      row.append(button, remove);
+      container.appendChild(row);
     });
   } catch (error) {
     container.textContent = error.message || copy[language].apiUnavailable;
   }
 }
 
+async function deleteConversation(id) {
+  if (!window.confirm(copy[language].deleteConfirm)) return;
+  try {
+    const response = await api(`/api/conversations/${id}`, {method:"DELETE"});
+    if (!response.ok) throw new Error((await readJson(response)).error || copy[language].requestFailed);
+    if (String(currentConversation) === String(id)) resetChat();
+    refreshConversations();
+  } catch (error) {
+    addMessage("assistant",`${copy[language].error}: ${error.message}`);
+  }
+}
+
 async function loadConversation(id) {
   currentConversation = id;
+  setMode("chat");
+  closeSidebar();
   document.querySelector("#welcome").classList.add("hidden");
   document.querySelector("#messages").innerHTML = "";
   try {
     const response = await api(`/api/conversations/${id}`);
     const messages = await readJson(response);
     if (!response.ok) throw new Error(messages.error || "Could not load conversation");
-    messages.forEach((message) => addMessage(message.role, message.content));
+    if (currentConversation !== id) return;
+    document.querySelector("#messages").innerHTML = "";
+    messages.forEach((message) => {
+      const image = message.role === "assistant" && message.content.match(/^!\[Generated image\]\((https:\/\/\S+|data:image\/[^\s)]+)\)$/);
+      if (image) return addImage(image[1]);
+      addMessage(message.role, message.content);
+      const job = videoAvailable && message.role === "assistant" && message.content.match(/^Video generation job (\S+) started\.$/);
+      if (job) monitorVideo(job[1]);
+    });
   } catch (error) {
     addMessage("assistant",error.message || copy[language].apiUnavailable);
   }
 }
 
+function stopVoice() {
+  voiceStream?.getTracks().forEach((track) => track.stop());
+  voicePeer?.close();
+  voicePeer = null;
+  voiceStream = null;
+  document.querySelector("#realtime-audio")?.remove();
+  document.querySelector("#voice-button")?.classList.remove("recording");
+}
+
+let voiceStarting = false;
+
 async function toggleVoice() {
-  const button = document.querySelector("#voice-button");
   if (voicePeer) {
-    voiceStream?.getTracks().forEach((track) => track.stop());
-    voicePeer.close();
-    voicePeer = null;
-    voiceStream = null;
-    button.classList.remove("recording");
-    addMessage("assistant", "Voice session ended.");
+    stopVoice();
+    addMessage("assistant", copy[language].voiceEnded);
     return;
   }
-  if (!token) {
-    const guest = await continueAsGuest(false);
-    if (!guest) return;
-  }
+  if (voiceStarting) return;
+  voiceStarting = true;
   try {
-    button.classList.add("recording");
+    if (!token && !(await continueAsGuest(false))) throw new Error(copy[language].apiUnavailable);
+    // Looked up after sign-in, which re-renders the page.
+    document.querySelector("#voice-button").classList.add("recording");
     document.querySelector("#welcome").classList.add("hidden");
+    // Ask for the microphone first, so a refusal does not use up quota.
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error(copy[language].micUnsupported);
+    voiceStream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
     const sessionResponse = await api("/api/voice/session", {method:"POST", body:"{}"});
     const session = await readJson(sessionResponse);
     if (!sessionResponse.ok) throw new Error(session.error || "Could not create voice session");
 
-    voiceStream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
     voicePeer = new RTCPeerConnection();
     voiceStream.getTracks().forEach((track) => voicePeer.addTrack(track, voiceStream));
     voicePeer.ontrack = (event) => {
@@ -616,16 +758,26 @@ async function toggleVoice() {
     });
     if (!sdpResponse.ok) throw new Error(`Realtime connection failed: ${sdpResponse.status}`);
     await voicePeer.setRemoteDescription({type:"answer", sdp:await sdpResponse.text()});
-    addMessage("assistant", "Voice session active. Speak naturally; use the microphone button to end.");
+    addMessage("assistant", copy[language].voiceStarted);
+    refreshUsage();
   } catch (error) {
-    button.classList.remove("recording");
-    voicePeer?.close();
-    voicePeer = null;
-    voiceStream?.getTracks().forEach((track) => track.stop());
-    voiceStream = null;
-    voicePeer = null;
-    addMessage("assistant", `Voice error: ${error.message}`);
+    stopVoice();
+    addMessage("assistant", `${copy[language].voiceError}: ${error.message}`);
+  } finally {
+    voiceStarting = false;
   }
 }
 
+async function checkFeatures() {
+  try {
+    const health = await readJson(await api("/api/health"));
+    videoAvailable = health.videoAvailable !== false;
+    if (!videoAvailable) {
+      const subtitle = document.querySelector('[data-feature="video"] small');
+      if (subtitle) subtitle.textContent = copy[language].unavailable;
+    }
+  } catch {}
+}
+
 render();
+checkFeatures();

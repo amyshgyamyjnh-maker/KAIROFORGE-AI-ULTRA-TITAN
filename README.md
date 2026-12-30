@@ -22,12 +22,14 @@ Required for core chat:
 
 Feature keys:
 
-- `OPENAI_API_KEY` — image generation, video generation, and real-time voice
+- `OPENAI_API_KEY` — image generation and real-time voice
+- `OPENAI_VIDEO_API_BASE` — OpenAI retired its Videos API on 2026-09-24, so video generation stays unavailable unless this points to a compatible provider
 - `GEMINI_API_KEY` — image/PDF/file multimodal analysis
-- `GEMINI_MODEL` — defaults to `gemini-2.5-flash`
-- `OPENAI_IMAGE_MODEL` — defaults to `gpt-image-1`
-- `OPENAI_VIDEO_MODEL` — defaults to `sora-2`
-- `OPENAI_REALTIME_MODEL` — defaults to `gpt-4o-mini-realtime-preview`
+- `GEMINI_MODEL` — defaults to `gemini-3.5-flash-lite`
+- `OPENAI_TEXT_MODEL` — defaults to `gpt-6-luna`
+- `OPENAI_IMAGE_MODEL` — defaults to `gpt-image-2.6-flare`
+- `OPENAI_VIDEO_MODEL` — defaults to `sora-2` (compatible providers only)
+- `OPENAI_REALTIME_MODEL` — defaults to `gpt-realtime-2.1-mini`
 
 Server:
 
@@ -57,6 +59,17 @@ npm start
 ```
 
 Serve the API over HTTPS in production. Set `JWT_SECRET` to a random value of at least 32 characters, `APP_ORIGIN` to the exact comma-separated web and Capacitor origins, and `VITE_API_URL` to the public HTTPS API URL before building.
+
+## Railway
+
+`railway.json` sets the start command, the `/api/health` health check and restart-on-failure. The service needs:
+
+- `JWT_SECRET` (32+ random characters) — the server refuses to start without it
+- a volume (for example mounted at `/data`) — otherwise accounts and chats are erased on every redeploy
+- a public domain
+- the provider keys and owner account above
+
+The database path follows the volume and the allowed web origin follows the public domain automatically.
 
 ## Android
 

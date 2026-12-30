@@ -29,8 +29,8 @@ globalThis.fetch = async (input, init = {}) => {
       headers:{"Content-Type":"video/mp4"},
     });
   }
-  if (url.hostname === "api.openai.com" && url.pathname === "/v1/realtime/sessions") {
-    return Response.json({client_secret:{value:"ephemeral-test-secret"}});
+  if (url.hostname === "api.openai.com" && url.pathname === "/v1/realtime/client_secrets") {
+    return Response.json({value:"ephemeral-test-secret"});
   }
   return realFetch(input,init);
 };

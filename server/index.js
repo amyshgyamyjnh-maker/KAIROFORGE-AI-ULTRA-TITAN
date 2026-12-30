@@ -1,7 +1,7 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
-import rateLimit from "express-rate-limit";
+import { rateLimit } from "express-rate-limit";
 import multer from "multer";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
@@ -19,14 +19,29 @@ const isProduction = env.NODE_ENV === "production";
 if (isProduction && (!env.JWT_SECRET || env.JWT_SECRET.length < 32)) {
   throw new Error("Production requires a JWT_SECRET of at least 32 characters");
 }
-if (isProduction && !env.APP_ORIGIN) {
+// Railway provides the public domain, so APP_ORIGIN is only needed to override it.
+const railwayOrigins = env.RAILWAY_PUBLIC_DOMAIN
+  ? [`https://${env.RAILWAY_PUBLIC_DOMAIN}`,"https://localhost","capacitor://localhost"]
+  : [];
+if (isProduction && !env.APP_ORIGIN && !railwayOrigins.length) {
   throw new Error("Production requires APP_ORIGIN to restrict cross-origin API access");
 }
 const jwtSecret = env.JWT_SECRET || randomBytes(32).toString("base64url");
 const allowedOrigins = env.APP_ORIGIN
   ? env.APP_ORIGIN.split(",").map((origin) => origin.trim()).filter(Boolean)
-  : ["http://localhost:5173","http://127.0.0.1:5173","https://localhost","capacitor://localhost"];
-const databasePath = path.resolve(root, env.DATABASE_PATH || "./data/kairoforge.sqlite");
+  : railwayOrigins.length
+    ? railwayOrigins
+    : ["http://localhost:5173","http://127.0.0.1:5173","https://localhost","capacitor://localhost"];
+// An attached Railway volume is used automatically so data survives redeploys.
+const databasePath = path.resolve(root, env.DATABASE_PATH
+  || (env.RAILWAY_VOLUME_MOUNT_PATH
+    ? path.join(env.RAILWAY_VOLUME_MOUNT_PATH,"kairoforge.sqlite")
+    : "./data/kairoforge.sqlite"));
+// OpenAI retired its Videos API on 2026-09-24; only a compatible provider can serve video now.
+const videoApiBase = (env.OPENAI_VIDEO_API_BASE || "").replace(/\/$/, "");
+const videoAvailable = () => Boolean(env.OPENAI_API_KEY && videoApiBase);
+const videoUnavailableMessage = "Video generation is unavailable: OpenAI retired its Videos API on 24 September 2026. A compatible provider (OPENAI_VIDEO_API_BASE) is required.";
+const providerTimeout = () => AbortSignal.timeout(90_000);
 fs.mkdirSync(path.dirname(databasePath), {recursive:true});
 const db = new DatabaseSync(databasePath);
 
@@ -127,6 +142,8 @@ async function seedOwner() {
 
 const app = express();
 app.disable("x-powered-by");
+// Behind Railway's proxy, rate limits must key on the visitor, not on the proxy.
+if (env.RAILWAY_ENVIRONMENT_ID) app.set("trust proxy",1);
 app.use(helmet({contentSecurityPolicy:false, crossOriginEmbedderPolicy:false}));
 app.use(cors({
   origin(origin,callback) {
@@ -140,6 +157,7 @@ app.use("/api/", rateLimit({
   limit: 120,
   standardHeaders:true,
   legacyHeaders:false,
+  message:{error:"Too many requests. Please wait a minute and try again."},
 }));
 app.use("/api/auth/", rateLimit({
   windowMs:15 * 60 * 1000,
@@ -148,6 +166,9 @@ app.use("/api/auth/", rateLimit({
   legacyHeaders:false,
   message:{error:"Too many authentication attempts. Try again later."},
 }));
+
+// Express 5 leaves req.body undefined when a request has no parsable body.
+app.use("/api/",(req,_res,next) => { req.body ||= {}; next(); });
 
 const upload = multer({
   storage:multer.memoryStorage(),
@@ -273,6 +294,7 @@ app.get("/api/health", (_req, res) => {
     database:"ok",
     geminiConfigured:Boolean(env.GEMINI_API_KEY),
     openAiConfigured:Boolean(env.OPENAI_API_KEY),
+    videoAvailable:videoAvailable(),
     });
   } catch (error) {
     res.status(503).json({status:"unavailable",database:"error",error:error.message});
@@ -290,9 +312,11 @@ app.post("/api/auth/register", async (req, res) => {
     return res.status(409).json({error:"An account with this email already exists"});
   }
   const passwordHash = await bcrypt.hash(password, 12);
+  // Another request may have taken the email while the password was hashing.
   const result = db.prepare(
-    "INSERT INTO users(name,email,password_hash,role) VALUES(?,?,?,?)"
+    "INSERT INTO users(name,email,password_hash,role) VALUES(?,?,?,?) ON CONFLICT(email) DO NOTHING"
   ).run(name,email,passwordHash,"user");
+  if (!result.changes) return res.status(409).json({error:"An account with this email already exists"});
   const user = db.prepare("SELECT id,name,email,role FROM users WHERE id = ?").get(result.lastInsertRowid);
   audit(user.id,"account.registered",user.id,{email});
   res.status(201).json({token:userToken(user),user});
@@ -361,11 +385,12 @@ async function callGemini(prompt, parts = []) {
     error.status = 503;
     throw error;
   }
-  const model = env.GEMINI_MODEL || "gemini-2.5-flash";
+  const model = env.GEMINI_MODEL || "gemini-3.5-flash-lite";
   const response = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`,
     {
       method:"POST",
+      signal:providerTimeout(),
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({
         contents:[{role:"user",parts:[{text:prompt},...parts]}],
@@ -388,12 +413,13 @@ async function callOpenAiText(prompt) {
   }
   const response = await fetch("https://api.openai.com/v1/chat/completions", {
     method:"POST",
+    signal:providerTimeout(),
     headers:{
       Authorization:`Bearer ${env.OPENAI_API_KEY}`,
       "Content-Type":"application/json",
     },
     body:JSON.stringify({
-      model:env.OPENAI_TEXT_MODEL || "gpt-4o-mini",
+      model:env.OPENAI_TEXT_MODEL || "gpt-6-luna",
       messages:[{role:"user",content:prompt}],
     }),
   });
@@ -487,12 +513,13 @@ app.post("/api/image", authRequired, async (req,res) => {
   try {
     const response = await fetch("https://api.openai.com/v1/images/generations",{
       method:"POST",
+      signal:AbortSignal.timeout(180_000),
       headers:{
         Authorization:`Bearer ${env.OPENAI_API_KEY}`,
         "Content-Type":"application/json",
       },
       body:JSON.stringify({
-        model:env.OPENAI_IMAGE_MODEL || "gpt-image-1",
+        model:env.OPENAI_IMAGE_MODEL || "gpt-image-2.6-flare",
         prompt,
         size:req.body.size || "1024x1024",
       }),
@@ -520,15 +547,14 @@ app.post("/api/video", authRequired, async (req,res) => {
   const prompt = String(req.body.prompt || "").trim();
   if (!prompt) return res.status(400).json({error:"Video description is required"});
   if (prompt.length > 20000) return res.status(413).json({error:"Prompt exceeds the 20,000 character limit"});
-  if (!env.OPENAI_API_KEY) {
-    return res.status(503).json({error:"Video generation is not configured. Add OPENAI_API_KEY to the server environment."});
-  }
+  if (!videoAvailable()) return res.status(503).json({error:videoUnavailableMessage});
   const reservation = reserveUsage(req.user,res);
   if (!reservation) return;
   let providerSucceeded = false;
   try {
-    const response = await fetch("https://api.openai.com/v1/videos",{
+    const response = await fetch(`${videoApiBase}/videos`,{
       method:"POST",
+      signal:providerTimeout(),
       headers:{
         Authorization:`Bearer ${env.OPENAI_API_KEY}`,
         "Content-Type":"application/json",
@@ -564,11 +590,12 @@ app.post("/api/video", authRequired, async (req,res) => {
 });
 
 app.get("/api/video/:id", authRequired, async (req,res) => {
-  if (!env.OPENAI_API_KEY) return res.status(503).json({error:"OPENAI_API_KEY is not configured"});
+  if (!videoAvailable()) return res.status(503).json({error:videoUnavailableMessage});
   const job = db.prepare("SELECT job_id FROM video_jobs WHERE job_id = ? AND user_id = ?").get(req.params.id,req.user.id);
   if (!job) return res.status(404).json({error:"Video job not found"});
   try {
-    const response = await fetch(`https://api.openai.com/v1/videos/${encodeURIComponent(req.params.id)}`,{
+    const response = await fetch(`${videoApiBase}/videos/${encodeURIComponent(req.params.id)}`,{
+      signal:providerTimeout(),
       headers:{Authorization:`Bearer ${env.OPENAI_API_KEY}`},
     });
     const data = await response.json();
@@ -587,11 +614,11 @@ app.get("/api/video/:id", authRequired, async (req,res) => {
 });
 
 app.get("/api/video/:id/content", authRequired, async (req,res) => {
-  if (!env.OPENAI_API_KEY) return res.status(503).json({error:"OPENAI_API_KEY is not configured"});
+  if (!videoAvailable()) return res.status(503).json({error:videoUnavailableMessage});
   const job = db.prepare("SELECT job_id FROM video_jobs WHERE job_id = ? AND user_id = ?").get(req.params.id,req.user.id);
   if (!job) return res.status(404).json({error:"Video job not found"});
   try {
-    const response = await fetch(`https://api.openai.com/v1/videos/${encodeURIComponent(job.job_id)}/content`,{
+    const response = await fetch(`${videoApiBase}/videos/${encodeURIComponent(job.job_id)}/content`,{
       headers:{Authorization:`Bearer ${env.OPENAI_API_KEY}`},
       signal:AbortSignal.timeout(120_000),
     });
@@ -616,26 +643,29 @@ app.post("/api/voice/session", authRequired, async (req,res) => {
   if (!reservation) return;
   let providerSucceeded = false;
   try {
-    const response = await fetch("https://api.openai.com/v1/realtime/sessions",{
+    const response = await fetch("https://api.openai.com/v1/realtime/client_secrets",{
       method:"POST",
+      signal:providerTimeout(),
       headers:{
         Authorization:`Bearer ${env.OPENAI_API_KEY}`,
         "Content-Type":"application/json",
       },
       body:JSON.stringify({
-        model:env.OPENAI_REALTIME_MODEL || "gpt-4o-mini-realtime-preview",
-        voice:"marin",
-        modalities:["text","audio"],
-        instructions:"Be concise, helpful, and natural. Respond in the user's language. Stop speaking immediately when interrupted.",
+        session:{
+          type:"realtime",
+          model:env.OPENAI_REALTIME_MODEL || "gpt-realtime-2.1-mini",
+          audio:{output:{voice:"marin"}},
+          instructions:"Be concise, helpful, and natural. Respond in the user's language. Stop speaking immediately when interrupted.",
+        },
       }),
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error?.message || `Realtime session failed (${response.status})`);
-    if (!data.client_secret?.value) throw new Error("Realtime provider returned no ephemeral client secret");
+    if (!data.value) throw new Error("Realtime provider returned no ephemeral client secret");
     providerSucceeded = true;
     audit(req.user.id,"voice.session",null);
     res.json({
-      clientSecret:data.client_secret.value,
+      clientSecret:data.value,
       apiBase:env.OPENAI_REALTIME_API_BASE || "https://api.openai.com",
     });
   } catch (error) {
@@ -751,7 +781,11 @@ app.use("/api", (_req,res) => res.status(404).json({error:"API route not found"}
 
 const distDir = path.join(root,"dist");
 if (fs.existsSync(distDir)) {
-  app.use(express.static(distDir,{maxAge:"1h"}));
+  // index.html names hashed assets, so it must be revalidated or a redeploy leaves a stale page.
+  app.use(express.static(distDir,{
+    maxAge:"1h",
+    setHeaders:(res,file) => { if (file.endsWith(".html")) res.setHeader("Cache-Control","no-cache"); },
+  }));
   app.get("/{*splat}", (_req,res) => res.sendFile(path.join(distDir,"index.html")));
 }
 
@@ -760,6 +794,8 @@ app.use((error,_req,res,_next) => {
     recordError("upload",null,error.code);
     return res.status(400).json({error:error.code === "LIMIT_FILE_SIZE" ? "File exceeds the 20 MB limit" : error.message});
   }
+  if (error?.type === "entity.parse.failed") return res.status(400).json({error:"Request body is not valid JSON"});
+  if (error?.type === "entity.too.large") return res.status(413).json({error:"Request body is too large"});
   recordError("http",null,error?.name || "request_error");
   console.error(`Unhandled request error (${error?.name || "Error"})`);
   res.status(500).json({error:"An unexpected server error occurred"});
@@ -769,7 +805,9 @@ export {app,db};
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   await seedOwner();
-  app.listen(port,"0.0.0.0",() => {
+  app.listen(port,"0.0.0.0",(error) => {
+    // Express 5 reports bind failures here; without this the process claims to be listening.
+    if (error) throw error;
     console.log(`KAIROFORGE API listening on http://0.0.0.0:${port}`);
   });
 }
