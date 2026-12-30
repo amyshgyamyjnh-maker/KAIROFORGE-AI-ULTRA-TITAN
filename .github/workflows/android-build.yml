@@ -29,6 +29,9 @@ jobs:
       - name: Install Node.js dependencies
         run: npm ci
 
+      - name: Run automated tests
+        run: npm test
+
       - name: Build production web app
         env:
           VITE_API_URL: ${{ vars.PUBLIC_API_URL }}

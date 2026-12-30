@@ -36,5 +36,8 @@ const paths = {
   logout:'<path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/>',
   trash:'<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>',
   download:'<path d="M12 4v12M7 12l5 5 5-5M5 21h14"/>',
+  mute:'<path d="M11 5L6 9H3v6h3l5 4z"/><path d="M22 9l-6 6M16 9l6 6"/>',
+  wave:'<path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/>',
+  close:'<path d="M18 6L6 18M6 6l12 12"/>',
 };
 export const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.spark}</svg>`;
