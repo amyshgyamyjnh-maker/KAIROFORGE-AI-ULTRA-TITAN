@@ -1,7 +1,7 @@
 import "./styles.css";
 import { state, tr, api, setSession, esc, empty, loading } from "./lib/core.js";
 import { icon } from "./lib/icons.js";
-import { mountWorkspace, setMode, stopVoice } from "./pages/workspace.js";
+import { mountWorkspace, setMode } from "./pages/workspace.js";
 import { dashboard, tools, notifications, usage, status, help, about } from "./pages/overview.js";
 import { projects, files, history, devtools } from "./pages/library.js";
 import { auth, profile, settings, security, signOut, applyPreferences } from "./pages/account.js";

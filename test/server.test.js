@@ -191,8 +191,10 @@ test("API auth, authorization, AI routes, account persistence and admin actions"
 
   const voice = await jsonRequest(port,"/api/voice/session",{method:"POST",token:userToken,body:{}});
   assert.equal(voice.response.status,200);
-  assert.equal(voice.data.clientSecret,"ephemeral-test-secret");
+  assert.equal(voice.data.provider,"gemini");
+  assert.match(voice.data.url,/access_token=auth_tokens%2Ftest-token$/);
   assert.equal(JSON.stringify(voice.data).includes("test-openai-key"),false);
+  assert.equal(JSON.stringify(voice.data).includes("test-gemini-key"),false);
   usage = await jsonRequest(port,"/api/usage",{token:userToken});
   assert.equal(usage.data.remainingToday,0,"successful voice sessions count against quota");
 
