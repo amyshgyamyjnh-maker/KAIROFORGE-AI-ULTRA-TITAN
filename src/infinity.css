@@ -318,8 +318,14 @@ input[type="range"] { accent-color: var(--neon); padding: 0; border: 0; backgrou
   .splash-logo { width: 104px; height: 104px; }
 }
 
-@media (prefers-reduced-motion: reduce), [data-motion="off"] {
+@media (prefers-reduced-motion: reduce) {
   .aurora i, .titan-brand-title, .brand b, .splash-glow, .splash-logo, .splash .spinner, .voice-talk.active { animation: none !important; }
   .card, .shot, .button, .sidebar nav a { transition: none !important; }
   .splash { animation: none !important; }
 }
+[data-motion="off"] .aurora i, [data-motion="off"] .titan-brand-title, [data-motion="off"] .brand b,
+[data-motion="off"] .splash-glow, [data-motion="off"] .splash-logo, [data-motion="off"] .splash .spinner,
+[data-motion="off"] .voice-talk.active { animation: none !important; }
+[data-motion="off"] .card, [data-motion="off"] .shot, [data-motion="off"] .button,
+[data-motion="off"] .sidebar nav a { transition: none !important; }
+[data-motion="off"] .splash { animation: none !important; }
