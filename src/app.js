@@ -1,16 +1,18 @@
 import "./styles.css";
 import { state, tr, api, setSession, esc, empty, loading } from "./lib/core.js";
 import { icon } from "./lib/icons.js";
-import { mountWorkspace, setMode, stopVoice } from "./pages/workspace.js";
+import { mountWorkspace, setMode } from "./pages/workspace.js";
 import { dashboard, tools, notifications, usage, status, help, about } from "./pages/overview.js";
 import { projects, files, history, devtools } from "./pages/library.js";
 import { auth, profile, settings, security, signOut, applyPreferences } from "./pages/account.js";
+import { voicePage, stopVoice } from "./pages/voice.js";
 import { admin } from "./pages/admin.js";
 
 const pages = () => ({
   dashboard:[dashboard,"dashboard",tr("Dashboard","لوحة التحكم")],
   workspace:[(view,mode) => { if (mode) setMode(mode); mountWorkspace(view); },"spark",tr("AI Workspace","مساحة الذكاء")],
   tools:[tools,"tools",tr("Tools Center","مركز الأدوات")],
+  voice:[voicePage,"mic",tr("Voice Assistant","المساعد الصوتي")],
   projects:[projects,"folder",tr("Projects","المشاريع")],
   files:[files,"file",tr("Files","الملفات")],
   history:[history,"history",tr("History","السجل")],
@@ -67,6 +69,7 @@ async function render() {
   document.documentElement.lang = state.language;
   document.documentElement.dir = state.language === "ar" ? "rtl" : "ltr";
   let [page,id] = route();
+  if (page !== "voice") stopVoice();
   if (!state.token) {
     stopVoice();
     app.innerHTML = `<div id="content" class="content"><div></div></div>`;
