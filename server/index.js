@@ -11,7 +11,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes, createHash } from "node:crypto";
 import { generateText, testProvider, textProviders, upstreamError, providerFetch, ProviderError } from "./providers.js";
-import { geminiLiveSession } from "./voice.js";
+import { geminiLiveSession, normalizeVoiceOptions, voiceInstructions, VOICE_PROFILES } from "./voice.js";
+import { buildCodeLabPrompt, extractCode, lineDiff, syntaxCheck, CODE_LAB_FILE_LIMIT, CODE_LAB_INSTRUCTION_LIMIT } from "./codelab.js";
 import { backupTools } from "./backup.js";
 import { workspaceRoutes } from "./workspace.js";
 
@@ -27,15 +28,16 @@ if (isProduction && (!env.JWT_SECRET || env.JWT_SECRET.length < 32)) {
 const railwayOrigins = env.RAILWAY_PUBLIC_DOMAIN
   ? [`https://${env.RAILWAY_PUBLIC_DOMAIN}`,"https://localhost","capacitor://localhost"]
   : [];
-if (isProduction && !env.APP_ORIGIN && !railwayOrigins.length) {
-  throw new Error("Production requires APP_ORIGIN to restrict cross-origin API access");
-}
+// On a single-server install without APP_ORIGIN, production still restricts API
+// access to the serving host itself (handled in the CORS middleware below).
 const jwtSecret = env.JWT_SECRET || randomBytes(32).toString("base64url");
 const allowedOrigins = env.APP_ORIGIN
   ? env.APP_ORIGIN.split(",").map((origin) => origin.trim()).filter(Boolean)
   : railwayOrigins.length
     ? railwayOrigins
-    : ["http://localhost:5173","http://127.0.0.1:5173","https://localhost","capacitor://localhost"];
+    : isProduction
+      ? []
+      : ["http://localhost:5173","http://127.0.0.1:5173","https://localhost","capacitor://localhost"];
 // An attached Railway volume is used automatically so data survives redeploys.
 const databasePath = path.resolve(root, env.DATABASE_PATH
   || (env.RAILWAY_VOLUME_MOUNT_PATH
@@ -151,6 +153,27 @@ db.exec(`
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE SET NULL
   );
+  CREATE TABLE IF NOT EXISTS images (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    prompt TEXT NOT NULL,
+    url TEXT NOT NULL,
+    model TEXT NOT NULL DEFAULT '',
+    size TEXT NOT NULL DEFAULT '1024x1024',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
+  CREATE TABLE IF NOT EXISTS voice_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    provider TEXT NOT NULL,
+    voice TEXT NOT NULL,
+    dialect TEXT NOT NULL,
+    speed REAL NOT NULL DEFAULT 1,
+    pitch INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
 `);
 
 if (!db.prepare("PRAGMA table_info(users)").all().some((column) => column.name === "token_version")) {
@@ -199,12 +222,22 @@ app.use(helmet({
     "connect-src":["'self'",env.OPENAI_REALTIME_API_BASE || "https://api.openai.com","https://generativelanguage.googleapis.com","wss://generativelanguage.googleapis.com"],
   }},
 }));
-app.use(cors({
-  origin(origin,callback) {
-    callback(null,!origin || allowedOrigins.includes(origin));
-  },
-  credentials:true,
-}));
+// Same-host requests are allowed in production when no explicit origin list is set,
+// so a self-hosted deployment works while other websites stay blocked.
+app.use((req,res,next) => {
+  const host = req.get("host");
+  const selfOnly = isProduction && !env.APP_ORIGIN && !railwayOrigins.length;
+  cors({
+    origin(origin,callback) {
+      if (!origin || allowedOrigins.includes(origin)) return callback(null,true);
+      if (selfOnly && host) {
+        try { if (new URL(origin).host === host) return callback(null,true); } catch {}
+      }
+      callback(null,false);
+    },
+    credentials:true,
+  })(req,res,next);
+});
 app.use(express.json({limit:"2mb"}));
 app.use("/api/", rateLimit({
   windowMs: 60 * 1000,
@@ -557,6 +590,9 @@ app.post("/api/image", authRequired, async (req,res) => {
   if (!env.OPENAI_API_KEY) {
     return res.status(503).json({error:"Image generation is not configured. Add OPENAI_API_KEY to the server environment."});
   }
+  const size = ["1024x1024","1536x1024","1024x1536","1792x1024","1024x1792","auto"].includes(req.body.size)
+    ? req.body.size
+    : "1024x1024";
   const reservation = reserveUsage(req.user,res);
   if (!reservation) return;
   let providerSucceeded = false;
@@ -570,7 +606,7 @@ app.post("/api/image", authRequired, async (req,res) => {
       body:JSON.stringify({
         model:env.OPENAI_IMAGE_MODEL || "gpt-image-2.6-flare",
         prompt,
-        size:req.body.size || "1024x1024",
+        size,
       }),
     },180_000);
     const data = await response.json().catch(() => ({}));
@@ -583,12 +619,60 @@ app.post("/api/image", authRequired, async (req,res) => {
     const conversationId = conversationForUser(req.user.id,req.body.conversationId,"Image generation");
     db.prepare("INSERT INTO messages(conversation_id,role,content) VALUES(?,?,?)").run(conversationId,"user",`Generate image: ${prompt}`);
     db.prepare("INSERT INTO messages(conversation_id,role,content) VALUES(?,?,?)").run(conversationId,"assistant",`![Generated image](${imageUrl})`);
-    audit(req.user.id,"image.generated",conversationId);
-    res.json({imageUrl,conversationId});
+    const model = env.OPENAI_IMAGE_MODEL || "gpt-image-2.6-flare";
+    const {lastInsertRowid} = db.prepare("INSERT INTO images(user_id,prompt,url,model,size) VALUES(?,?,?,?,?)")
+      .run(req.user.id,prompt,imageUrl,model,size);
+    const id = Number(lastInsertRowid);
+    audit(req.user.id,"image.generated",id);
+    res.json({imageUrl,id,conversationId,model,size});
   } catch (error) {
     if (!providerSucceeded) releaseUsage(req.user,reservation);
     sendFailure(res,error,"image",req.user.id);
   }
+});
+
+app.get("/api/images", authRequired, (req,res) => {
+  res.json(db.prepare(
+    "SELECT id,prompt,url,model,size,created_at FROM images WHERE user_id=? ORDER BY id DESC LIMIT 200"
+  ).all(req.user.id));
+});
+
+// Streams the stored image through the server so the API key and provider link stay private.
+app.get("/api/images/:id/download", authRequired, async (req,res) => {
+  const image = db.prepare("SELECT id,url FROM images WHERE id=? AND user_id=?").get(req.params.id,req.user.id);
+  if (!image) return res.status(404).json({error:"Image not found"});
+  try {
+    let buffer, contentType;
+    if (image.url.startsWith("data:image/")) {
+      const match = image.url.match(/^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i);
+      if (!match) throw new ProviderError("The stored image data is not readable");
+      contentType = match[1];
+      buffer = Buffer.from(match[2],"base64");
+    } else if (/^https:\/\//i.test(image.url)) {
+      const response = await providerFetch("Image provider",image.url,{},30_000);
+      if (!response.ok) throw new ProviderError("Could not download the stored image from the provider.");
+      const type = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      if (!type.startsWith("image/")) throw new ProviderError("The stored image link did not return an image.");
+      buffer = Buffer.from(await response.arrayBuffer());
+      contentType = type;
+    } else {
+      throw new ProviderError("This image link cannot be downloaded by the server.");
+    }
+    if (buffer.length > 20 * 1024 * 1024) throw new ProviderError("The stored image is too large to download.");
+    const extension = contentType === "image/jpeg" ? ".jpg" : contentType === "image/webp" ? ".webp" : contentType === "image/gif" ? ".gif" : ".png";
+    res.attachment(`kairoforge-image-${image.id}${extension}`);
+    res.set({"Content-Type":contentType,"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"});
+    res.send(buffer);
+  } catch (error) {
+    sendFailure(res,error,"image_download",req.user.id);
+  }
+});
+
+app.delete("/api/images/:id", authRequired, (req,res) => {
+  const result = db.prepare("DELETE FROM images WHERE id=? AND user_id=?").run(req.params.id,req.user.id);
+  if (!result.changes) return res.status(404).json({error:"Image not found"});
+  audit(req.user.id,"image.deleted",Number(req.params.id));
+  res.status(204).end();
 });
 
 app.post("/api/video", authRequired, async (req,res) => {
@@ -681,16 +765,23 @@ app.get("/api/video/:id/content", authRequired, async (req,res) => {
 
 // A dropped call may resume a few times without using quota again.
 const resumes = new Map();
+function recordVoice(userId,provider,options) {
+  db.prepare("INSERT INTO voice_sessions(user_id,provider,voice,dialect,speed,pitch) VALUES(?,?,?,?,?,?)")
+    .run(userId,provider,options.voice,options.dialect,options.speed,options.pitch);
+}
+
 async function geminiVoice(req,res) {
   const handle = typeof req.body?.resume === "string" ? req.body.resume.slice(0,4000) : "";
+  const options = normalizeVoiceOptions(req.body);
   const window = resumes.get(req.user.id);
   const free = Boolean(handle && window && window.left > 0 && window.until > Date.now());
   const reservation = free ? null : reserveUsage(req.user,res);
   if (!free && !reservation) return;
   try {
-    const session = await geminiLiveSession(handle);
+    const session = await geminiLiveSession(handle,options);
     if (free) window.left -= 1;
     else resumes.set(req.user.id,{left:5,until:Date.now() + 15 * 60 * 1000});
+    recordVoice(req.user.id,"gemini",options);
     audit(req.user.id,free ? "voice.resume" : "voice.session",null);
     res.json(session);
   } catch (error) {
@@ -699,11 +790,18 @@ async function geminiVoice(req,res) {
   }
 }
 
+app.get("/api/voice/history", authRequired, (req,res) => {
+  res.json(db.prepare(
+    "SELECT id,provider,voice,dialect,speed,pitch,created_at FROM voice_sessions WHERE user_id=? ORDER BY id DESC LIMIT 50"
+  ).all(req.user.id));
+});
+
 app.post("/api/voice/session", authRequired, async (req,res) => {
   if (env.GEMINI_API_KEY) return geminiVoice(req,res);
   if (!env.OPENAI_API_KEY) {
-    return res.status(503).json({error:"Real-time voice is not configured. Add OPENAI_API_KEY to the server environment."});
+    return res.status(503).json({error:"Real-time voice is not configured. Add OPENAI_API_KEY or GEMINI_API_KEY to the server environment."});
   }
+  const options = normalizeVoiceOptions(req.body);
   const reservation = reserveUsage(req.user,res);
   if (!reservation) return;
   let providerSucceeded = false;
@@ -719,8 +817,8 @@ app.post("/api/voice/session", authRequired, async (req,res) => {
         session:{
           type:"realtime",
           model:env.OPENAI_REALTIME_MODEL || "gpt-realtime-2.1-mini",
-          audio:{output:{voice:"marin"}},
-          instructions:"Be concise, helpful, and natural. Respond in the user's language. Stop speaking immediately when interrupted.",
+          audio:{output:{voice:VOICE_PROFILES[options.voice].openai}},
+          instructions:voiceInstructions(options),
         },
       }),
     });
@@ -728,15 +826,72 @@ app.post("/api/voice/session", authRequired, async (req,res) => {
     if (!response.ok) throw upstreamError("OpenAI",response.status);
     if (!data.value) throw new ProviderError("Realtime provider returned no ephemeral client secret");
     providerSucceeded = true;
+    recordVoice(req.user.id,"openai",options);
     audit(req.user.id,"voice.session",null);
     res.json({
+      provider:"openai",
       clientSecret:data.value,
       apiBase:env.OPENAI_REALTIME_API_BASE || "https://api.openai.com",
+      voice:options,
     });
   } catch (error) {
     if (!providerSucceeded) releaseUsage(req.user,reservation);
     sendFailure(res,error,"voice",req.user.id);
   }
+});
+
+// TITAN Code Lab: proposes a complete updated file and returns a diff for approval.
+app.post("/api/code-lab/suggest", authRequired, async (req,res) => {
+  const instruction = String(req.body.instruction || "").trim();
+  if (!instruction) return res.status(400).json({error:"Describe the change you want"});
+  if (instruction.length > CODE_LAB_INSTRUCTION_LIMIT) {
+    return res.status(413).json({error:"Instruction is too long (4,000 characters max)"});
+  }
+  const file = db.prepare("SELECT id,name,mime,content,project_id FROM project_files WHERE id=? AND user_id=?")
+    .get(req.body.fileId,req.user.id);
+  if (!file) return res.status(404).json({error:"File not found"});
+  if (file.mime !== "text/plain") return res.status(415).json({error:"Code Lab can read only text files"});
+  const before = Buffer.from(file.content).toString("utf8");
+  if (before.length > CODE_LAB_FILE_LIMIT) {
+    return res.status(413).json({error:"This file is too large for Code Lab (60,000 characters max)"});
+  }
+  const reservation = reserveUsage(req.user,res);
+  if (!reservation) return;
+  let providerSucceeded = false;
+  try {
+    const result = await generateText(buildCodeLabPrompt(file.name,before,instruction),{provider:req.body.provider});
+    const after = extractCode(result.text);
+    if (after === null) throw new ProviderError("The model did not return a fenced code block. Try a clearer instruction.");
+    if (after.length > 2 * 1024 * 1024) throw new ProviderError("The suggested file is too large.");
+    providerSucceeded = true;
+    const diff = lineDiff(before,after);
+    audit(req.user.id,"codelab.suggested",file.id);
+    res.json({
+      fileId:file.id,projectId:file.project_id,name:file.name,
+      before,after,changed:before !== after,
+      provider:result.provider,model:result.model,diff,
+    });
+  } catch (error) {
+    if (!providerSucceeded) releaseUsage(req.user,reservation);
+    sendFailure(res,error,"codelab_suggest",req.user.id);
+  }
+});
+
+// TITAN Code Lab: parses JavaScript/JSON files safely; user code is never executed.
+app.post("/api/code-lab/check", authRequired, async (req,res) => {
+  const project = db.prepare("SELECT id FROM projects WHERE id=? AND user_id=?").get(req.body.projectId,req.user.id);
+  if (!project) return res.status(404).json({error:"Project not found"});
+  const files = db.prepare("SELECT id,name,mime,content FROM project_files WHERE project_id=? AND user_id=? ORDER BY name")
+    .all(project.id,req.user.id).slice(0,200);
+  const results = [];
+  for (const file of files) {
+    if (file.mime !== "text/plain") continue;
+    const result = await syntaxCheck(file.name,Buffer.from(file.content).toString("utf8"));
+    if (result.skipped) continue;
+    results.push({fileId:file.id,name:file.name,ok:result.ok,error:result.error});
+  }
+  const failed = results.filter((item) => !item.ok).length;
+  res.json({projectId:project.id,checked:results.length,passed:results.length - failed,failed,results});
 });
 
 app.get("/api/conversations", authRequired, (req,res) => {

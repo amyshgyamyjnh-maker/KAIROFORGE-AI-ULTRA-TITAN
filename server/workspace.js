@@ -41,10 +41,42 @@ export function workspaceRoutes({db,audit,authRequired,userToken,persistent,vers
   const fileColumns = "f.id,f.project_id,f.name,f.mime,f.size,f.created_at,f.updated_at,p.name AS project_name";
   const touch = (projectId) => db.prepare("UPDATE projects SET updated_at=CURRENT_TIMESTAMP WHERE id=?").run(projectId);
 
-  router.get("/projects",authRequired,(req,res) => res.json(db.prepare(
-    `SELECT p.id,p.name,p.description,p.created_at,p.updated_at,COUNT(f.id) AS files,COALESCE(SUM(f.size),0) AS size
-     FROM projects p LEFT JOIN project_files f ON f.project_id=p.id WHERE p.user_id=?
-     GROUP BY p.id ORDER BY p.updated_at DESC, p.id DESC`).all(req.user.id)));
+  const likePattern = (value) => `%${String(value).replace(/[\\%_]/g,"\\$&")}%`;
+
+  // Search across the signed-in user's projects, files (names and text content) and conversations.
+  router.get("/search",authRequired,(req,res) => {
+    const q = String(req.query.q || "").trim().slice(0,120);
+    if (!q) return res.json({query:"",projects:[],files:[],conversations:[]});
+    const like = likePattern(q);
+    const projects = db.prepare(
+      `SELECT id,name,description,updated_at FROM projects WHERE user_id=?
+       AND (name LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\') ORDER BY updated_at DESC LIMIT 20`)
+      .all(req.user.id,like,like);
+    const files = db.prepare(`SELECT ${fileColumns} FROM project_files f JOIN projects p ON p.id=f.project_id
+      WHERE f.user_id=? AND (f.name LIKE ? ESCAPE '\\' OR p.name LIKE ? ESCAPE '\\'
+      OR (f.mime='text/plain' AND CAST(f.content AS TEXT) LIKE ? ESCAPE '\\'))
+      ORDER BY f.updated_at DESC, f.id DESC LIMIT 40`).all(req.user.id,like,like,like);
+    const conversations = db.prepare(
+      `SELECT id,title,created_at FROM conversations WHERE user_id=? AND title LIKE ? ESCAPE '\\' ORDER BY created_at DESC LIMIT 20`)
+      .all(req.user.id,like);
+    res.json({query:q,projects,files,conversations});
+  });
+
+  router.get("/projects",authRequired,(req,res) => {
+    const q = String(req.query.q || "").trim().slice(0,120);
+    if (q) {
+      const like = likePattern(q);
+      return res.json(db.prepare(
+        `SELECT p.id,p.name,p.description,p.created_at,p.updated_at,COUNT(f.id) AS files,COALESCE(SUM(f.size),0) AS size
+         FROM projects p LEFT JOIN project_files f ON f.project_id=p.id
+         WHERE p.user_id=? AND (p.name LIKE ? ESCAPE '\\' OR p.description LIKE ? ESCAPE '\\')
+         GROUP BY p.id ORDER BY p.updated_at DESC, p.id DESC`).all(req.user.id,like,like));
+    }
+    res.json(db.prepare(
+      `SELECT p.id,p.name,p.description,p.created_at,p.updated_at,COUNT(f.id) AS files,COALESCE(SUM(f.size),0) AS size
+       FROM projects p LEFT JOIN project_files f ON f.project_id=p.id WHERE p.user_id=?
+       GROUP BY p.id ORDER BY p.updated_at DESC, p.id DESC`).all(req.user.id));
+  });
 
   const projectInput = (req,res) => {
     const name = String(req.body.name || "").trim().slice(0,80);
@@ -88,14 +120,24 @@ export function workspaceRoutes({db,audit,authRequired,userToken,persistent,vers
     res.status(204).end();
   });
 
-  router.get("/files",authRequired,(req,res) => res.json({
-    used:storageUsed(req.user.id),
-    limit:limitFor(req.user),
-    fileLimit:FILE_LIMIT,
-    types:[...TEXT,...Object.keys(BINARY)],
-    files:db.prepare(`SELECT ${fileColumns} FROM project_files f JOIN projects p ON p.id=f.project_id
-      WHERE f.user_id=? ORDER BY f.updated_at DESC, f.id DESC`).all(req.user.id),
-  }));
+  router.get("/files",authRequired,(req,res) => {
+    const q = String(req.query.q || "").trim().slice(0,120);
+    const meta = {
+      used:storageUsed(req.user.id),
+      limit:limitFor(req.user),
+      fileLimit:FILE_LIMIT,
+      types:[...TEXT,...Object.keys(BINARY)],
+    };
+    if (q) {
+      const like = likePattern(q);
+      return res.json({...meta,files:db.prepare(`SELECT ${fileColumns} FROM project_files f JOIN projects p ON p.id=f.project_id
+        WHERE f.user_id=? AND (f.name LIKE ? ESCAPE '\\' OR p.name LIKE ? ESCAPE '\\'
+        OR (f.mime='text/plain' AND CAST(f.content AS TEXT) LIKE ? ESCAPE '\\'))
+        ORDER BY f.updated_at DESC, f.id DESC`).all(req.user.id,like,like,like)});
+    }
+    res.json({...meta,files:db.prepare(`SELECT ${fileColumns} FROM project_files f JOIN projects p ON p.id=f.project_id
+      WHERE f.user_id=? ORDER BY f.updated_at DESC, f.id DESC`).all(req.user.id)});
+  });
 
   // Stores a new file, or a new version of an existing one.
   function save(req,res,{projectId,fileId,name,buffer}) {
