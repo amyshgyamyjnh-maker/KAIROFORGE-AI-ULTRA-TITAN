@@ -4,6 +4,7 @@ globalThis.fetch = async (input, init = {}) => {
   const url = new URL(typeof input === "string" ? input : input.url);
   const bodyText = typeof init.body === "string" ? init.body : "";
   if (url.hostname === "generativelanguage.googleapis.com") {
+    if (!bodyText) return Response.json({name:"models/mock"});
     const request = JSON.parse(bodyText);
     if (JSON.stringify(request).includes("simulate provider failure")) {
       return Response.json({error:{message:"Simulated provider failure"}},{status:503});
