@@ -8,6 +8,14 @@ let currentConversation = null;
 let attachment = null;
 let voicePeer = null;
 let voiceStream = null;
+let voiceChannel = null;
+let voiceAudioContext = null;
+let voiceAnalyser = null;
+let voiceMeterFrame = 0;
+let voiceStarting = false;
+let voiceMuted = false;
+let voiceGeneration = 0;
+let messageSending = false;
 let mode = "chat";
 const apiBase = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
 
@@ -44,6 +52,9 @@ const copy = {
     logoutConfirm:"Sign out of this account?",
     videoPending:"Video generation is processing",
     videoReady:"Your video is ready.",
+    voiceConnecting:"Connecting to live voice…", voiceListening:"Listening", voiceThinking:"Thinking",
+    voiceSpeaking:"Speaking", voiceMuted:"Microphone muted", voiceMute:"Mute microphone",
+    voiceResume:"Resume microphone", voiceEnd:"End voice session", voiceUnavailable:"Live voice is not configured.",
     apiUnavailable:"Could not reach the server. Check your API URL and connection.",
   },
   ar: {
@@ -78,6 +89,9 @@ const copy = {
     logoutConfirm:"هل تريد تسجيل الخروج؟",
     videoPending:"جارٍ تجهيز الفيديو",
     videoReady:"الفيديو جاهز.",
+    voiceConnecting:"جارٍ الاتصال بالصوت المباشر…", voiceListening:"أستمع إليك", voiceThinking:"جارٍ التفكير",
+    voiceSpeaking:"أتحدث الآن", voiceMuted:"الميكروفون مكتوم", voiceMute:"كتم الميكروفون",
+    voiceResume:"استئناف الميكروفون", voiceEnd:"إنهاء الجلسة الصوتية", voiceUnavailable:"الصوت المباشر غير مُعدّ.",
     apiUnavailable:"تعذر الاتصال بالخادم. تحقق من رابط API والاتصال.",
   }
 };
@@ -151,7 +165,7 @@ function render() {
       <aside class="sidebar" id="sidebar">
         <div class="brand">
           <img class="logo" src="/favicon.svg" alt="" />
-          <div class="brand-name">KAIROFORGE <span>ULTRA</span><small>${language === "ar" ? "مساحة الذكاء الاصطناعي" : "AI WORKSPACE"}</small></div>
+          <div class="brand-name">KAIROFORGE <span>AI ULTRA</span><small>TITAN EDITION</small></div>
         </div>
         <button class="new-chat" id="new-chat"><span aria-hidden="true">＋</span>${t.newChat}</button>
         <div class="conversations" id="conversations"></div>
@@ -173,6 +187,18 @@ function render() {
         <div class="content">
           <section class="chat">
             <div class="messages" id="messages"></div>
+            <section class="voice-session hidden" id="voice-session" aria-live="polite">
+              <div class="voice-orb" id="voice-orb" data-state="connecting" aria-hidden="true">
+                <span class="voice-face"><i></i><i></i><b></b></span>
+                <span class="voice-rings"></span>
+              </div>
+              <strong class="voice-status" id="voice-status">${t.voiceConnecting}</strong>
+              <div class="voice-wave" id="voice-wave" aria-hidden="true">${Array.from({length:9},()=>"<i></i>").join("")}</div>
+              <div class="voice-controls">
+                <button class="voice-control" id="voice-mute" type="button">${t.voiceMute}</button>
+                <button class="voice-control voice-end" id="voice-end" type="button">${t.voiceEnd}</button>
+              </div>
+            </section>
             <div class="welcome" id="welcome">
               <h1>${t.welcome}</h1>
               <p>${t.subtitle}</p>
@@ -273,6 +299,7 @@ function feature(id, icon, title, subtitle) {
 
 function bindEvents() {
   document.querySelector("#lang-button").onclick = () => {
+    if (voicePeer || voiceStarting) stopVoiceSession();
     language = language === "en" ? "ar" : "en";
     localStorage.setItem("kf-language", language);
     render();
@@ -307,6 +334,8 @@ function bindEvents() {
     document.querySelector("#attachment-name").textContent = attachment ? `📎 ${attachment.name}` : "";
   };
   document.querySelector("#voice-button").onclick = toggleVoice;
+  document.querySelector("#voice-mute").onclick = toggleVoiceMute;
+  document.querySelector("#voice-end").onclick = stopVoiceSession;
   document.querySelector("#login-button").onclick = openAuth;
   document.querySelector("#account-button").onclick = openAuth;
   document.querySelector("#auth-close").onclick = () => document.querySelector("#auth-modal").classList.add("hidden");
@@ -424,6 +453,7 @@ function addSavedAssistantMessage(content) {
 }
 
 async function sendMessage() {
+  if (messageSending) return;
   const input = document.querySelector("#prompt");
   const prompt = input.value.trim();
   if (!prompt && !attachment) return;
@@ -431,9 +461,18 @@ async function sendMessage() {
     addMessage("assistant",copy[language].attachAudio);
     return;
   }
+  messageSending = true;
+  const sendButton = document.querySelector("#send-button");
+  sendButton.disabled = true;
+  sendButton.setAttribute("aria-busy","true");
   if (!token) {
     const guest = await continueAsGuest(false);
-    if (!guest) return;
+    if (!guest) {
+      messageSending = false;
+      sendButton.disabled = false;
+      sendButton.removeAttribute("aria-busy");
+      return;
+    }
   }
   addMessage("user", prompt || `Analyze ${attachment.name}`);
   input.value = "";
@@ -480,6 +519,13 @@ async function sendMessage() {
     refreshUsage();
   } catch (error) {
     addMessage("assistant", `Error: ${error.message}`);
+  } finally {
+    messageSending = false;
+    const activeSendButton = document.querySelector("#send-button");
+    if (activeSendButton) {
+      activeSendButton.disabled = false;
+      activeSendButton.removeAttribute("aria-busy");
+    }
   }
 }
 
@@ -569,6 +615,7 @@ async function continueAsGuest(closeModal = true) {
 
 function logout() {
   if (!window.confirm(copy[language].logoutConfirm)) return;
+  stopVoiceSession();
   token = "";
   account = null;
   currentConversation = null;
@@ -772,30 +819,62 @@ async function loadConversation(id) {
 }
 
 async function toggleVoice() {
-  const button = document.querySelector("#voice-button");
-  if (voicePeer) {
-    voiceStream?.getTracks().forEach((track) => track.stop());
-    voicePeer.close();
-    voicePeer = null;
-    voiceStream = null;
-    button.classList.remove("recording");
-    addMessage("assistant", "Voice session ended.");
+  if (voicePeer || voiceStarting) {
+    stopVoiceSession();
     return;
   }
+  const generation = ++voiceGeneration;
+  voiceStarting = true;
   if (!token) {
     const guest = await continueAsGuest(false);
-    if (!guest) return;
+    if (!guest || generation !== voiceGeneration) {
+      if (generation === voiceGeneration) voiceStarting = false;
+      return;
+    }
   }
+  const button = document.querySelector("#voice-button");
+  setVoiceState("connecting");
+  document.querySelector("#voice-session").classList.remove("hidden");
+  document.querySelector("#welcome").classList.add("hidden");
+  button.classList.add("recording");
   try {
-    button.classList.add("recording");
-    document.querySelector("#welcome").classList.add("hidden");
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error(copy[language].voiceUnavailable);
+    const stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+    if (generation !== voiceGeneration) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
+    voiceStream = stream;
     const sessionResponse = await api("/api/voice/session", {method:"POST", body:"{}"});
     const session = await readJson(sessionResponse);
     if (!sessionResponse.ok) throw new Error(session.error || "Could not create voice session");
+    if (generation !== voiceGeneration) return;
 
-    voiceStream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
     voicePeer = new RTCPeerConnection();
+    voicePeer.onconnectionstatechange = () => {
+      if (voicePeer?.connectionState === "failed") {
+        setVoiceState("error");
+        stopVoiceSession();
+        addMessage("assistant",`Voice error: ${copy[language].apiUnavailable}`);
+      }
+    };
     voiceStream.getTracks().forEach((track) => voicePeer.addTrack(track, voiceStream));
+    voiceChannel = voicePeer.createDataChannel("oai-events");
+    voiceChannel.onopen = () => setVoiceState("listening");
+    voiceChannel.onmessage = (event) => {
+      let payload;
+      try { payload = JSON.parse(event.data); } catch { return; }
+      if (payload.type === "input_audio_buffer.speech_started") setVoiceState("listening");
+      else if (payload.type === "input_audio_buffer.speech_stopped" || payload.type === "response.created") setVoiceState("thinking");
+      else if (payload.type === "response.audio.delta" || payload.type === "output_audio_buffer.started") setVoiceState("speaking");
+      else if (payload.type === "response.audio.done" || payload.type === "output_audio_buffer.stopped" || payload.type === "response.done") {
+        setVoiceState(voiceMuted ? "muted" : "listening");
+      } else if (payload.type === "error") {
+        setVoiceState("error");
+        addMessage("assistant",`Voice error: ${payload.error?.message || copy[language].apiUnavailable}`);
+        stopVoiceSession();
+      }
+    };
     voicePeer.ontrack = (event) => {
       let audio = document.querySelector("#realtime-audio");
       if (!audio) {
@@ -805,7 +884,9 @@ async function toggleVoice() {
         document.body.appendChild(audio);
       }
       audio.srcObject = event.streams[0];
+      audio.play().catch(() => setVoiceState("speaking"));
     };
+    startVoiceMeter();
     const offer = await voicePeer.createOffer();
     await voicePeer.setLocalDescription(offer);
     const sdpResponse = await fetch(`${session.apiBase}/v1/realtime/calls`, {
@@ -818,16 +899,92 @@ async function toggleVoice() {
     });
     if (!sdpResponse.ok) throw new Error(`Realtime connection failed: ${sdpResponse.status}`);
     await voicePeer.setRemoteDescription({type:"answer", sdp:await sdpResponse.text()});
-    addMessage("assistant", "Voice session active. Speak naturally; use the microphone button to end.");
+    voiceStarting = false;
+    setVoiceState("listening");
   } catch (error) {
-    button.classList.remove("recording");
-    voicePeer?.close();
-    voicePeer = null;
-    voiceStream?.getTracks().forEach((track) => track.stop());
-    voiceStream = null;
-    voicePeer = null;
+    if (generation !== voiceGeneration) return;
+    stopVoiceSession();
     addMessage("assistant", `Voice error: ${error.message}`);
   }
+}
+
+function setVoiceState(state) {
+  const panel = document.querySelector("#voice-session");
+  const orb = document.querySelector("#voice-orb");
+  const status = document.querySelector("#voice-status");
+  if (!panel || !orb || !status) return;
+  const stateCopy = {
+    connecting:copy[language].voiceConnecting,
+    listening:copy[language].voiceListening,
+    thinking:copy[language].voiceThinking,
+    speaking:copy[language].voiceSpeaking,
+    muted:copy[language].voiceMuted,
+    error:copy[language].apiUnavailable,
+  };
+  orb.dataset.state = state;
+  status.textContent = stateCopy[state] || stateCopy.connecting;
+}
+
+function startVoiceMeter() {
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass || !voiceStream) return;
+  try {
+    voiceAudioContext = new AudioContextClass();
+    voiceAnalyser = voiceAudioContext.createAnalyser();
+    voiceAnalyser.fftSize = 128;
+    voiceAudioContext.createMediaStreamSource(voiceStream).connect(voiceAnalyser);
+    const samples = new Uint8Array(voiceAnalyser.fftSize);
+    const update = () => {
+      if (!voiceAnalyser) return;
+      voiceAnalyser.getByteTimeDomainData(samples);
+      let energy = 0;
+      for (const sample of samples) energy += (sample - 128) ** 2;
+      const level = Math.min(1,Math.sqrt(energy / samples.length) / 48);
+      const panel = document.querySelector("#voice-session");
+      panel?.style.setProperty("--voice-glow",`${Math.round(level * 40)}px`);
+      panel?.style.setProperty("--voice-wave",String(1 + level * 4));
+      panel?.style.setProperty("--voice-scale",String(1 + level * .07));
+      voiceMeterFrame = requestAnimationFrame(update);
+    };
+    update();
+  } catch {
+    voiceAnalyser = null;
+  }
+}
+
+function toggleVoiceMute() {
+  if (!voiceStream) return;
+  voiceMuted = !voiceMuted;
+  voiceStream.getAudioTracks().forEach((track) => { track.enabled = !voiceMuted; });
+  const button = document.querySelector("#voice-mute");
+  if (button) button.textContent = voiceMuted ? copy[language].voiceResume : copy[language].voiceMute;
+  if (voiceMuted) setVoiceState("muted");
+  else setVoiceState("listening");
+}
+
+function stopVoiceSession() {
+  voiceGeneration++;
+  voiceStarting = false;
+  voiceMuted = false;
+  cancelAnimationFrame(voiceMeterFrame);
+  voiceMeterFrame = 0;
+  voiceAnalyser = null;
+  if (voiceAudioContext && voiceAudioContext.state !== "closed") voiceAudioContext.close().catch(()=>{});
+  voiceAudioContext = null;
+  voiceChannel?.close();
+  voiceChannel = null;
+  voicePeer?.close();
+  voicePeer = null;
+  voiceStream?.getTracks().forEach((track) => track.stop());
+  voiceStream = null;
+  const audio = document.querySelector("#realtime-audio");
+  if (audio) {
+    audio.pause();
+    audio.srcObject = null;
+    audio.remove();
+  }
+  document.querySelector("#voice-button")?.classList.remove("recording");
+  document.querySelector("#voice-session")?.classList.add("hidden");
 }
 
 render();
