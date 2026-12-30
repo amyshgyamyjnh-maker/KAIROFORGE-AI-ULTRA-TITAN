@@ -474,6 +474,49 @@ app.post("/api/analyze", authRequired, upload.single("file"), async (req,res) =>
   }
 });
 
+app.post("/api/audio/transcribe", authRequired, upload.single("file"), async (req,res) => {
+  if (!req.file) return res.status(400).json({error:"An audio file is required"});
+  const supportedAudio = new Set(["audio/flac","audio/m4a","audio/mp3","audio/mp4","audio/mpeg","audio/mpga","audio/ogg","audio/wav","audio/webm","video/mp4","video/webm"]);
+  const extensionSupported = /\.(flac|m4a|mp3|mp4|mpeg|mpga|oga|ogg|wav|webm)$/i.test(req.file.originalname);
+  if (!supportedAudio.has(req.file.mimetype) && !extensionSupported) {
+    return res.status(415).json({error:"Supported audio formats: FLAC, M4A, MP3, MP4, MPEG, MPGA, OGG, WAV, and WebM"});
+  }
+  if (!env.OPENAI_API_KEY) {
+    return res.status(503).json({error:"Audio transcription is not configured. Add OPENAI_API_KEY to the server environment."});
+  }
+  const reservation = reserveUsage(req.user,res);
+  if (!reservation) return;
+  let providerSucceeded = false;
+  try {
+    const form = new FormData();
+    form.append("file",new Blob([req.file.buffer],{type:req.file.mimetype || "application/octet-stream"}),req.file.originalname);
+    form.append("model",env.OPENAI_AUDIO_MODEL || "gpt-4o-mini-transcribe");
+    const languageHint = String(req.body.language || "").trim();
+    if (/^[a-z]{2,3}$/i.test(languageHint)) form.append("language",languageHint);
+    const response = await fetch("https://api.openai.com/v1/audio/transcriptions",{
+      method:"POST",
+      headers:{Authorization:`Bearer ${env.OPENAI_API_KEY}`},
+      body:form,
+      signal:AbortSignal.timeout(120_000),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error?.message || `Audio transcription failed (${response.status})`);
+    const text = String(data.text || "").trim();
+    if (!text) throw new Error("The audio provider returned no transcript");
+    providerSucceeded = true;
+    const conversationId = conversationForUser(req.user.id,req.body.conversationId,`Audio: ${req.file.originalname}`);
+    db.prepare("INSERT INTO messages(conversation_id,role,content) VALUES(?,?,?)")
+      .run(conversationId,"user",`[Audio: ${req.file.originalname}]`);
+    db.prepare("INSERT INTO messages(conversation_id,role,content) VALUES(?,?,?)").run(conversationId,"assistant",text);
+    audit(req.user.id,"audio.transcribed",conversationId,{fileName:req.file.originalname});
+    res.json({text,conversationId});
+  } catch (error) {
+    if (!providerSucceeded) releaseUsage(req.user,reservation);
+    recordError("audio_transcription",req.user.id);
+    res.status(error.status || 502).json({error:error.message});
+  }
+});
+
 app.post("/api/image", authRequired, async (req,res) => {
   const prompt = String(req.body.prompt || "").trim();
   if (!prompt) return res.status(400).json({error:"Image description is required"});

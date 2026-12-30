@@ -51,6 +51,21 @@ button { cursor: pointer; }
 .bubble { max-width:82%; white-space:pre-wrap; line-height:1.55; border-radius:16px; padding:12px 15px; background:rgba(255,255,255,.055); border:1px solid var(--line); }
 .message.user .bubble { background:linear-gradient(135deg,#5a189a,#7b2cbf); border:0; }
 .bubble img, .bubble video { max-width:min(560px,100%); border-radius:12px; display:block; margin-top:8px; }
+.result-actions { display:flex; flex-wrap:wrap; gap:7px; margin-top:10px; }
+.result-action {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  min-height:32px;
+  padding:5px 10px;
+  border:1px solid rgba(208,164,255,.2);
+  border-radius:9px;
+  background:rgba(168,85,247,.1);
+  color:#e7d5fa;
+  text-decoration:none;
+  font-size:11px;
+}
+.result-action:hover { border-color:rgba(216,164,255,.42); background:rgba(168,85,247,.2); }
 
 .composer-wrap { position:relative; }
 .attachment-name { color:#aaa1b5;font-size:12px;margin-bottom:6px;}
@@ -274,6 +289,7 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
 .admin-list p { padding:9px 10px; border:1px solid rgba(208,164,255,.09); border-radius:11px; background:rgba(255,255,255,.02); }
 .status { color:#ffc0b0; }
 .sidebar-scrim { display:none; }
+.menu-button { display:none; }
 
 @media(max-width:800px) {
   body { overflow:hidden; }
@@ -302,6 +318,7 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
     backdrop-filter:blur(3px);
   }
   .topbar { height:66px; padding:0 12px; }
+  .menu-button { display:inline-grid; place-items:center; }
   .topbar-title { left:50%; font-size:13px; }
   .topbar-title small { font-size:8px; }
   .topbar-actions { gap:6px; }

@@ -161,6 +161,28 @@ test("API auth, authorization, AI routes, account persistence and admin actions"
   textFile.append("file",new Blob(["A document to summarize"],{type:"text/plain"}),"notes.txt");
   const textAnalysis = await jsonRequest(port,"/api/analyze",{method:"POST",token:ownerToken,form:textFile});
   assert.equal(textAnalysis.response.status,200);
+  const audioAccount = await jsonRequest(port,"/api/auth/register",{
+    method:"POST",body:{name:"Audio User",email:"audio@example.com",password:"Password123!"},
+  });
+  const audioChat = await jsonRequest(port,"/api/chat",{
+    method:"POST",token:audioAccount.data.token,body:{prompt:"Audio transcript context"},
+  });
+  const audioFile = new FormData();
+  audioFile.append("file",new Blob([new Uint8Array([0x49,0x44,0x33,0x04])],{type:"audio/mpeg"}),"voice.mp3");
+  audioFile.append("conversationId",String(audioChat.data.conversationId));
+  const transcript = await jsonRequest(port,"/api/audio/transcribe",{
+    method:"POST",token:audioAccount.data.token,form:audioFile,
+  });
+  assert.equal(transcript.response.status,200);
+  assert.equal(transcript.data.text,"Mock audio transcript");
+  assert.equal(transcript.data.conversationId,audioChat.data.conversationId);
+  const transcriptHistory = await jsonRequest(port,`/api/conversations/${audioChat.data.conversationId}`,{token:audioAccount.data.token});
+  assert.equal(transcriptHistory.data.at(-1).content,"Mock audio transcript");
+  const unsupportedAudio = new FormData();
+  unsupportedAudio.append("file",new Blob(["not audio"],{type:"application/octet-stream"}),"voice.exe");
+  assert.equal((await jsonRequest(port,"/api/audio/transcribe",{
+    method:"POST",token:ownerToken,form:unsupportedAudio,
+  })).response.status,415);
   const unsupported = new FormData();
   unsupported.append("file",new Blob(["document"],{type:"application/msword"}),"test.doc");
   assert.equal((await jsonRequest(port,"/api/analyze",{method:"POST",token:userToken,form:unsupported})).response.status,415);
@@ -308,6 +330,14 @@ test("fresh database contains only free quota/account features", async (t) => {
   });
   assert.equal(unavailable.response.status,503);
   assert.match(unavailable.data.error,/No text provider is configured/);
+  assert.equal((await jsonRequest(port,"/api/usage",{token:guest.data.token})).data.remainingToday,5);
+  const audioFile = new FormData();
+  audioFile.append("file",new Blob([new Uint8Array([0x49,0x44,0x33])],{type:"audio/mpeg"}),"voice.mp3");
+  const unavailableAudio = await jsonRequest(port,"/api/audio/transcribe",{
+    method:"POST",token:guest.data.token,form:audioFile,
+  });
+  assert.equal(unavailableAudio.response.status,503);
+  assert.match(unavailableAudio.data.error,/OPENAI_API_KEY/);
   assert.equal((await jsonRequest(port,"/api/usage",{token:guest.data.token})).data.remainingToday,5);
 });
 

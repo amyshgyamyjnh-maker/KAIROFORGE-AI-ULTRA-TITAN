@@ -75,6 +75,33 @@ The **Android APK** workflow runs for pushes and pull requests targeting `main`,
 
 For the installed app to reach your backend, add a repository Actions variable named `PUBLIC_API_URL` with the HTTPS base URL of your deployed API (for example, `https://api.example.com`). This is a URL, not a secret. The workflow passes it to the production web build as `VITE_API_URL`. API provider keys stay on the server and are not needed by this workflow.
 
+## Deploy the single app
+
+The API and built web interface run from the same Node process and port. Set `NODE_ENV=production`, `JWT_SECRET` (at least 32 random characters), `APP_ORIGIN` (exact comma-separated origins), and any provider keys as host-managed environment secrets. Never add a real `.env` file to the deployment archive. Set `DATABASE_PATH` to durable storage on hosts with ephemeral filesystems.
+
+### Docker
+
+Build and run the same single-service app:
+
+```bash
+docker build -t kairoforge-ai-ultra .
+docker run --rm -p 8787:8787 \
+  -e JWT_SECRET="$JWT_SECRET" \
+  -e APP_ORIGIN="https://your-domain.example" \
+  -e GEMINI_API_KEY="$GEMINI_API_KEY" \
+  -e OPENAI_API_KEY="$OPENAI_API_KEY" \
+  -v kairoforge-data:/app/data \
+  kairoforge-ai-ultra
+```
+
+The image uses Node 22, builds the existing Vite client, and starts only `server/index.js`; `/app/data` must be mounted as persistent storage. Configure secrets in the hosting platform rather than in the Dockerfile or image.
+
+### ZIP or source deploy
+
+Use the platform's source/ZIP deployment if it extracts archives before the build. If the platform requires manual extraction, unpack the project into the application root first, then run `npm ci`, `npm run build`, and `npm start` from that root. Keep the existing directory structure (especially `server/`, `src/`, `public/`, and the package manifests). Configure the same environment variables and persistent database path above. Do not upload `.env`, `node_modules/`, or a production database in the ZIP.
+
+Buildpack hosts can use the included `Procfile`; configure their build command as `npm ci && npm run build` and start command as `npm start`. On hosts with ephemeral disks, attach durable storage and set `DATABASE_PATH` to its mounted path.
+
 Android requires the `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, and `INTERNET` permissions. WebRTC requires HTTPS or a trusted local HTTP development environment and microphone permission approval.
 
 ## API behavior
@@ -85,6 +112,7 @@ Android requires the `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, and `INTERNET` per
 - There are no points, gift codes, subscriptions, purchases, or top-up features.
 - API keys remain in server environment variables and are never returned to clients.
 - Unconfigured providers return an explicit `503` configuration message.
+- Audio file transcription uses the OpenAI audio-transcriptions API and requires `OPENAI_API_KEY`; uploads are limited to 20 MB.
 - Accounts, guest sessions, conversations, messages, usage, settings, audit logs, and sanitized error metadata persist in SQLite.
 - Fresh databases do not create legacy payment/points tables or account columns; existing legacy rows and columns are preserved without being exposed as active features.
 - Owner-only endpoints begin at `/api/admin`.

@@ -15,7 +15,7 @@ const copy = {
   en: {
     newChat:"New chat", assistant:"Assistant", chat:"AI Chat", voice:"Real-time Voice",
     image:"Image Studio", video:"Video Studio", analyze:"Analyze", writing:"Writing",
-    coding:"Coding", translate:"Translate", math:"Math & School", login:"Sign in",
+    coding:"Coding", translate:"Translate", math:"Math & School", audio:"Audio", login:"Sign in",
     account:"Account", welcome:"What can I help you build?", subtitle:"Chat, create, analyze, translate, and learn.",
     placeholder:"Ask anything...",
     signOut:"Sign out", guest:"Continue as guest", ownerDashboard:"Developer dashboard",
@@ -31,6 +31,8 @@ const copy = {
     attach:"Attach a file", send:"Send message",
     roleNames:{user:"User",guest:"Guest",owner:"Developer"},
     dailyUsage:(users,guests,conversations,daily,monthly)=>`Users ${users} · Guests ${guests} · Conversations ${conversations} · Today ${daily} · Month ${monthly}`,
+    copyResult:"Copy", copied:"Copied", download:"Download",
+    copyFailed:"Could not copy this result.",
     general:"General intelligence", liveMic:"Live microphone", generateImages:"Generate images",
     generateVideos:"Generate videos", analyzeFiles:"Image / PDF / files",
     draftImprove:"Draft & improve", codeDebug:"Code & debug", languagePair:"Arabic & English",
@@ -43,7 +45,7 @@ const copy = {
   ar: {
     newChat:"محادثة جديدة", assistant:"المساعد", chat:"محادثة الذكاء", voice:"المحادثة الصوتية",
     image:"استوديو الصور", video:"استوديو الفيديو", analyze:"تحليل", writing:"كتابة",
-    coding:"برمجة", translate:"ترجمة", math:"رياضيات ومدرسة", login:"تسجيل الدخول",
+    coding:"برمجة", translate:"ترجمة", math:"رياضيات ومدرسة", audio:"الصوت", login:"تسجيل الدخول",
     account:"الحساب", welcome:"ماذا يمكنني مساعدتك في بناءه؟", subtitle:"تحدث وأنشئ وحلل وترجم وتعلم.",
     placeholder:"اسألني أي شيء...",
     signOut:"تسجيل الخروج", guest:"المتابعة كضيف", ownerDashboard:"لوحة المطور",
@@ -59,6 +61,8 @@ const copy = {
     attach:"إرفاق ملف", send:"إرسال الرسالة",
     roleNames:{user:"مستخدم",guest:"ضيف",owner:"مطوّر"},
     dailyUsage:(users,guests,conversations,daily,monthly)=>`المستخدمون ${users} · الضيوف ${guests} · المحادثات ${conversations} · اليوم ${daily} · الشهر ${monthly}`,
+    copyResult:"نسخ", copied:"تم النسخ", download:"تنزيل",
+    copyFailed:"تعذر نسخ النتيجة.",
     general:"مساعد ذكي", liveMic:"ميكروفون مباشر", generateImages:"إنشاء صور",
     generateVideos:"إنشاء فيديو", analyzeFiles:"صور / PDF / ملفات",
     draftImprove:"صياغة وتحسين", codeDebug:"برمجة وتصحيح", languagePair:"العربية والإنجليزية",
@@ -79,6 +83,47 @@ function api(path, options = {}) {
       ...options.headers,
     },
   });
+}
+
+function actionLink(label, href, filename) {
+  const link = document.createElement("a");
+  link.className = "result-action";
+  link.textContent = label;
+  link.href = href;
+  link.download = filename;
+  link.rel = "noopener noreferrer";
+  return link;
+}
+
+function appendDownloadAction(bubble, href, filename) {
+  const actions = document.createElement("div");
+  actions.className = "result-actions";
+  actions.appendChild(actionLink(copy[language].download,href,filename));
+  bubble.appendChild(actions);
+}
+
+function appendTextActions(bubble, text) {
+  const actions = document.createElement("div");
+  actions.className = "result-actions";
+  actions.appendChild(actionLink(
+    copy[language].download,
+    URL.createObjectURL(new Blob([text],{type:"text/plain;charset=utf-8"})),
+    "kairoforge-result.txt",
+  ));
+  const copyButton = document.createElement("button");
+  copyButton.type = "button";
+  copyButton.className = "result-action";
+  copyButton.textContent = copy[language].copyResult;
+  copyButton.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      copyButton.textContent = copy[language].copied;
+    } catch (error) {
+      copyButton.textContent = copy[language].copyFailed;
+    }
+  };
+  actions.appendChild(copyButton);
+  bubble.appendChild(actions);
 }
 
 async function readJson(response) {
@@ -133,6 +178,7 @@ function render() {
                 ${feature("coding","‹›",t.coding,t.codeDebug)}
                 ${feature("translate","文",t.translate,t.languagePair)}
                 ${feature("math","∑",t.math,language === "ar" ? "شرح المسائل خطوة بخطوة" : "Step-by-step tutoring")}
+                ${feature("audio","♫",t.audio,language === "ar" ? "تحويل الصوت إلى نص" : "Transcribe audio files")}
               </div>
             </div>
             <div class="composer-wrap">
@@ -143,7 +189,7 @@ function render() {
                 <button class="tool-button" id="voice-button" title="${t.voice}" aria-label="${t.voice}">◉</button>
                 <button class="send-button" id="send-button" aria-label="${t.send}">➤</button>
               </div>
-              <input type="file" id="file-input" class="hidden" accept="image/*,.pdf,.txt,.md,.csv,.json,.js,.ts,.html,.css,.xml,.yaml,.yml" />
+              <input type="file" id="file-input" class="hidden" accept="image/*,audio/*,video/mp4,video/webm,.pdf,.txt,.md,.csv,.json,.js,.ts,.html,.css,.xml,.yaml,.yml" />
             </div>
           </section>
         </div>
@@ -264,6 +310,7 @@ function selectFeature(feature) {
     coding:"صف مهمة البرمجة أو أرفق الكود لمراجعته.",
     translate:"أدخل النص الذي تريد ترجمته.",
     math:"أرسل مسألة أو سؤالًا دراسيًا لحله خطوة بخطوة.",
+    audio:"أرفق ملفًا صوتيًا لتحويله إلى نص.",
   } : {
     image:"Describe the image you want to generate.",
     video:"Describe the video you want to generate.",
@@ -272,6 +319,7 @@ function selectFeature(feature) {
     coding:"Describe the code task or paste code to review.",
     translate:"Enter the text to translate.",
     math:"Share a math problem or school question to work through step by step.",
+    audio:"Attach an audio file to transcribe it to text.",
     chat:"Ask a question to begin your conversation.",
   };
   if (feature === "voice") toggleVoice();
@@ -305,17 +353,18 @@ async function sendMessage() {
   }
   addMessage("user", prompt || `Analyze ${attachment.name}`);
   input.value = "";
+  const submittedAttachment = attachment;
 
   try {
     let response;
-    if (attachment) {
+    if (submittedAttachment) {
       const form = new FormData();
-      form.append("file", attachment);
+      form.append("file", submittedAttachment);
       form.append("prompt", prompt || "Analyze this file in detail.");
       form.append("conversationId", currentConversation || "");
-      response = await api("/api/analyze", {method:"POST", body:form});
-      attachment = null;
-      document.querySelector("#attachment-name").textContent = "";
+      const isAudio = submittedAttachment.type.startsWith("audio/") ||
+        /\.(flac|m4a|mp3|mp4|mpeg|mpga|oga|ogg|wav|webm)$/i.test(submittedAttachment.name);
+      response = await api(isAudio ? "/api/audio/transcribe" : "/api/analyze", {method:"POST", body:form});
     } else if (mode === "image") {
       response = await api("/api/image", {method:"POST", body:JSON.stringify({prompt})});
     } else if (mode === "video") {
@@ -328,9 +377,20 @@ async function sendMessage() {
     const data = await readJson(response);
     if (!response.ok) throw new Error(data.error || "Request failed");
     currentConversation = data.conversationId || currentConversation;
-    if (data.imageUrl) addMessage("assistant", `Generated image:<br><img src="${escapeHtml(data.imageUrl)}" alt="Generated image">`, true);
-    else if (data.videoUrl) addMessage("assistant", `Generated video:<br><video controls src="${escapeHtml(data.videoUrl)}"></video>`, true);
-    else addMessage("assistant", data.text || data.message);
+    if (submittedAttachment && attachment === submittedAttachment) {
+      attachment = null;
+      document.querySelector("#attachment-name").textContent = "";
+    }
+    if (data.imageUrl) {
+      const bubble = addMessage("assistant",`${language === "ar" ? "الصورة التي تم إنشاؤها:" : "Generated image:"}<br><img src="${escapeHtml(data.imageUrl)}" alt="${language === "ar" ? "صورة تم إنشاؤها" : "Generated image"}">`,true);
+      appendDownloadAction(bubble,data.imageUrl,"kairoforge-image.png");
+    } else if (data.videoUrl) {
+      const bubble = addMessage("assistant",`${language === "ar" ? "الفيديو الذي تم إنشاؤه:" : "Generated video:"}<br><video controls src="${escapeHtml(data.videoUrl)}"></video>`,true);
+      appendDownloadAction(bubble,data.videoUrl,"kairoforge-video.mp4");
+    } else {
+      const text = data.text || data.message;
+      appendTextActions(addMessage("assistant",text),text);
+    }
     if (data.jobId) monitorVideo(data.jobId);
     refreshConversations();
     refreshUsage();
@@ -359,8 +419,13 @@ async function monitorVideo(jobId) {
         }
         const video = document.createElement("video");
         video.controls = true;
-        video.src = URL.createObjectURL(await contentResponse.blob());
+        const videoUrl = URL.createObjectURL(await contentResponse.blob());
+        video.src = videoUrl;
         statusMessage.replaceChildren(video);
+        const actions = document.createElement("div");
+        actions.className = "result-actions";
+        actions.appendChild(actionLink(copy[language].download,videoUrl,"kairoforge-video.mp4"));
+        statusMessage.appendChild(actions);
         video.scrollIntoView({block:"nearest"});
         return;
       }

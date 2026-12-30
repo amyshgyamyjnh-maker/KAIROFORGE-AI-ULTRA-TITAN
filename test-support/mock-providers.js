@@ -18,6 +18,12 @@ globalThis.fetch = async (input, init = {}) => {
   if (url.hostname === "api.openai.com" && url.pathname === "/v1/images/generations") {
     return Response.json({data:[{url:"https://images.example.test/generated.png"}]});
   }
+  if (url.hostname === "api.openai.com" && url.pathname === "/v1/audio/transcriptions") {
+    if (!(init.body instanceof FormData) || !init.body.has("file")) {
+      return Response.json({error:{message:"Missing multipart audio file"}},{status:400});
+    }
+    return Response.json({text:"Mock audio transcript"});
+  }
   if (url.hostname === "api.openai.com" && url.pathname === "/v1/videos" && init.method === "POST") {
     return Response.json({id:"video-test-1",status:"queued"});
   }
