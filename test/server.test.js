@@ -4,6 +4,7 @@ import {spawn} from "node:child_process";
 import path from "node:path";
 import os from "node:os";
 import {rmSync} from "node:fs";
+import {DatabaseSync} from "node:sqlite";
 import {fileURLToPath} from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -38,6 +39,42 @@ async function jsonRequest(port,path,{method="GET",token,body,form}={}) {
 test("API auth, authorization, AI routes, account persistence and admin actions", async (t) => {
   const port = 18787;
   const databasePath = path.join(os.tmpdir(),`kairoforge-test-${process.pid}-${Date.now()}.sqlite`);
+  const legacyDb = new DatabaseSync(databasePath);
+  legacyDb.exec(`
+    CREATE TABLE users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      email TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'user',
+      plan TEXT NOT NULL DEFAULT 'free',
+      points INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    INSERT INTO users(name,email,password_hash,plan,points) VALUES('Legacy','legacy@example.com','legacy-hash','pro',123);
+    CREATE TABLE gift_codes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      code TEXT NOT NULL UNIQUE,
+      points INTEGER NOT NULL,
+      plan TEXT,
+      used_by INTEGER,
+      used_at TEXT,
+      FOREIGN KEY(used_by) REFERENCES users(id)
+    );
+    INSERT INTO gift_codes(code,points) VALUES('LEGACY-KEEP',25);
+    CREATE TABLE topup_requests (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      amount INTEGER NOT NULL,
+      reference TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      reviewed_at TEXT,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    INSERT INTO topup_requests(user_id,amount,reference) VALUES(1,50,'legacy-ref');
+  `);
+  legacyDb.close();
   const server = spawn(process.execPath,[path.join(root,"server/index.js")],{
     cwd:root,
     env:{
@@ -95,6 +132,10 @@ test("API auth, authorization, AI routes, account persistence and admin actions"
   assert.equal(failedProvider.response.status,502);
   let usage = await jsonRequest(port,"/api/usage",{token:userToken});
   assert.equal(usage.data.remainingToday,5,"failed upstream request must release its reserved free use");
+  const providerErrors = await jsonRequest(port,"/api/admin/errors",{token:ownerToken});
+  assert.equal(providerErrors.response.status,200);
+  assert.equal(providerErrors.data[0].source,"chat");
+  assert.equal(JSON.stringify(providerErrors.data).includes("test-gemini-key"),false);
 
   const chat = await jsonRequest(port,"/api/chat",{
     method:"POST",token:userToken,body:{prompt:"Hello",mode:"chat"},
@@ -111,6 +152,15 @@ test("API auth, authorization, AI routes, account persistence and admin actions"
   const analysis = await jsonRequest(port,"/api/analyze",{method:"POST",token:userToken,form:file});
   assert.equal(analysis.response.status,200);
   assert.equal(analysis.data.text,"Mock Gemini analysis result");
+  const imageFile = new FormData();
+  imageFile.append("file",new Blob([new Uint8Array([137,80,78,71,13,10,26,10])],{type:"image/png"}),"test.png");
+  imageFile.append("prompt","Describe this image");
+  const imageAnalysis = await jsonRequest(port,"/api/analyze",{method:"POST",token:ownerToken,form:imageFile});
+  assert.equal(imageAnalysis.response.status,200);
+  const textFile = new FormData();
+  textFile.append("file",new Blob(["A document to summarize"],{type:"text/plain"}),"notes.txt");
+  const textAnalysis = await jsonRequest(port,"/api/analyze",{method:"POST",token:ownerToken,form:textFile});
+  assert.equal(textAnalysis.response.status,200);
   const unsupported = new FormData();
   unsupported.append("file",new Blob(["document"],{type:"application/msword"}),"test.doc");
   assert.equal((await jsonRequest(port,"/api/analyze",{method:"POST",token:userToken,form:unsupported})).response.status,415);
@@ -142,6 +192,16 @@ test("API auth, authorization, AI routes, account persistence and admin actions"
   assert.equal(voice.response.status,200);
   assert.equal(voice.data.clientSecret,"ephemeral-test-secret");
   assert.equal(JSON.stringify(voice.data).includes("test-openai-key"),false);
+  usage = await jsonRequest(port,"/api/usage",{token:userToken});
+  assert.equal(usage.data.remainingToday,0,"successful voice sessions count against quota");
+
+  for (const mode of ["writing","coding","translate","math"]) {
+    const result = await jsonRequest(port,"/api/chat",{
+      method:"POST",token:ownerToken,body:{prompt:`Check ${mode}`,mode},
+    });
+    assert.equal(result.response.status,200,`${mode} mode should use the chat provider`);
+    assert.equal(result.data.text,"Mock Gemini analysis result");
+  }
 
   const guest = await jsonRequest(port,"/api/auth/guest",{method:"POST",body:{}});
   assert.equal(guest.response.status,201);
@@ -154,27 +214,101 @@ test("API auth, authorization, AI routes, account persistence and admin actions"
   assert.equal(usage.data.remainingToday,4);
 
   const settings = await jsonRequest(port,"/api/admin/settings",{
-    method:"PUT",token:ownerToken,body:{freeDailyLimit:3,freeMonthlyLimit:30,guestDailyLimit:2,guestMonthlyLimit:20},
+    method:"PUT",token:ownerToken,body:{freeDailyLimit:3,freeMonthlyLimit:30,guestDailyLimit:2,guestMonthlyLimit:1},
   });
   assert.equal(settings.response.status,200);
   assert.equal((await jsonRequest(port,"/api/admin/settings",{token:ownerToken})).data.freeDailyLimit,"3");
   assert.equal((await jsonRequest(port,"/api/admin/stats",{token:ownerToken})).response.status,200);
+  assert.equal((await jsonRequest(port,"/api/admin/settings",{token:userToken})).response.status,403);
+  assert.equal((await jsonRequest(port,"/api/admin/settings",{token:guest.data.token})).response.status,403);
+  assert.equal((await jsonRequest(port,"/api/admin/settings",{
+    method:"PUT",token:ownerToken,body:{freeDailyLimit:-1},
+  })).response.status,400);
+  assert.equal((await jsonRequest(port,"/api/admin/users/1/role",{
+    method:"POST",token:ownerToken,body:{role:"guest"},
+  })).response.status,200);
+  assert.equal((await jsonRequest(port,"/api/admin/users/1/role",{
+    method:"POST",token:ownerToken,body:{role:"user"},
+  })).response.status,200);
+  assert.equal((await jsonRequest(port,"/api/admin/users/2",{method:"DELETE",token:ownerToken})).response.status,400);
+  assert.equal((await jsonRequest(port,"/api/topups",{token:userToken})).response.status,404);
+  assert.equal((await jsonRequest(port,"/api/gifts/redeem",{method:"POST",token:userToken,body:{code:"OLD"}})).response.status,404);
+  assert.equal((await jsonRequest(port,"/api/chat",{
+    method:"POST",token:guest.data.token,body:{prompt:"Over monthly quota"},
+  })).response.status,429);
 
   const quotaUser = await jsonRequest(port,"/api/auth/register",{
     method:"POST",body:{name:"Quota User",email:"quota@example.com",password:"Password123!"},
   });
-  for (let index=0; index<3; index++) {
-    const response = await jsonRequest(port,"/api/chat",{
+  const concurrentResponses = await Promise.all(Array.from({length:12},(_,index) =>
+    jsonRequest(port,"/api/chat",{
       method:"POST",token:quotaUser.data.token,body:{prompt:`Question ${index + 1}`},
-    });
-    assert.equal(response.response.status,200);
-  }
-  assert.equal((await jsonRequest(port,"/api/chat",{
-    method:"POST",token:quotaUser.data.token,body:{prompt:"One too many"},
-  })).response.status,429);
-  assert.equal((await jsonRequest(port,"/api/usage",{token:quotaUser.data.token})).data.remainingToday,0);
+    })
+  ));
+  assert.equal(concurrentResponses.filter(({response})=>response.status===200).length,3);
+  assert.equal(concurrentResponses.filter(({response})=>response.status===429).length,9);
+  usage = await jsonRequest(port,"/api/usage",{token:quotaUser.data.token});
+  assert.equal(usage.data.remainingToday,0);
+  assert.equal(usage.data.monthlyUsed,3);
 
   assert.equal((await jsonRequest(port,"/api/admin/audit",{token:ownerToken})).response.status,200);
+  const verifyDb = new DatabaseSync(databasePath);
+  const tableNames = verifyDb.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(({name})=>name);
+  assert.ok(tableNames.includes("monthly_usage"));
+  assert.ok(tableNames.includes("system_settings"));
+  assert.ok(tableNames.includes("error_logs"));
+  assert.equal(verifyDb.prepare("SELECT code FROM gift_codes WHERE id=1").get().code,"LEGACY-KEEP");
+  assert.equal(verifyDb.prepare("SELECT reference FROM topup_requests WHERE id=1").get().reference,"legacy-ref");
+  const legacyAccount = verifyDb.prepare("SELECT plan,points FROM users WHERE email='legacy@example.com'").get();
+  assert.equal(legacyAccount.plan,"pro");
+  assert.equal(legacyAccount.points,123);
+  verifyDb.close();
+});
+
+test("fresh database contains only free quota/account features", async (t) => {
+  const port = 18789;
+  const databasePath = path.join(os.tmpdir(),`kairoforge-fresh-${process.pid}-${Date.now()}.sqlite`);
+  const server = spawn(process.execPath,[path.join(root,"server/index.js")],{
+    cwd:root,
+    env:{
+      ...process.env,
+      NODE_OPTIONS:"",
+      PORT:String(port),
+      DATABASE_PATH:databasePath,
+      JWT_SECRET:"test-secret-at-least-32-characters-long",
+      OWNER_EMAIL:"",
+      OWNER_PASSWORD:"",
+      GEMINI_API_KEY:"",
+      OPENAI_API_KEY:"",
+    },
+    stdio:["ignore","ignore","pipe"],
+  });
+  t.after(async () => {
+    if (server.exitCode === null) {
+      const exited = new Promise((resolve) => server.once("exit",resolve));
+      server.kill("SIGTERM");
+      await exited;
+    }
+    for (const suffix of ["","-shm","-wal"]) rmSync(`${databasePath}${suffix}`,{force:true});
+  });
+  await waitForServer(server,endpoint(port,"/api/health"));
+  const db = new DatabaseSync(databasePath);
+  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(({name})=>name);
+  const userColumns = db.prepare("PRAGMA table_info(users)").all().map(({name})=>name);
+  assert.ok(tables.includes("monthly_usage"));
+  assert.ok(tables.includes("error_logs"));
+  assert.equal(tables.includes("gift_codes"),false);
+  assert.equal(tables.includes("topup_requests"),false);
+  assert.equal(userColumns.includes("points"),false);
+  assert.equal(userColumns.includes("plan"),false);
+  db.close();
+  const guest = await jsonRequest(port,"/api/auth/guest",{method:"POST",body:{}});
+  const unavailable = await jsonRequest(port,"/api/chat",{
+    method:"POST",token:guest.data.token,body:{prompt:"Do not fake a response"},
+  });
+  assert.equal(unavailable.response.status,503);
+  assert.match(unavailable.data.error,/No text provider is configured/);
+  assert.equal((await jsonRequest(port,"/api/usage",{token:guest.data.token})).data.remainingToday,5);
 });
 
 test("production server refuses unsafe security defaults", async () => {

@@ -80,11 +80,13 @@ Android requires the `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, and `INTERNET` per
 ## API behavior
 
 - Registered users and guests receive server-enforced configurable daily and monthly limits.
+- Default limits are 5 daily / 150 monthly for accounts and 5 daily / 50 monthly for guests; the owner can change them in the developer dashboard.
 - The developer/owner account has unlimited in-app usage within provider limits.
 - There are no points, gift codes, subscriptions, purchases, or top-up features.
 - API keys remain in server environment variables and are never returned to clients.
 - Unconfigured providers return an explicit `503` configuration message.
-- Accounts, guest sessions, conversations, messages, usage, settings, and audit logs persist in SQLite.
+- Accounts, guest sessions, conversations, messages, usage, settings, audit logs, and sanitized error metadata persist in SQLite.
+- Fresh databases do not create legacy payment/points tables or account columns; existing legacy rows and columns are preserved without being exposed as active features.
 - Owner-only endpoints begin at `/api/admin`.
 
 ## Owner configuration

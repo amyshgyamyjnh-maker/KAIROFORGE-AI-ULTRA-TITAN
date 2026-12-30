@@ -38,8 +38,6 @@ db.exec(`
     email TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'user',
-    plan TEXT NOT NULL DEFAULT 'free',
-    points INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
   CREATE TABLE IF NOT EXISTS conversations (
@@ -93,6 +91,14 @@ db.exec(`
     details TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
+  CREATE TABLE IF NOT EXISTS error_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source TEXT NOT NULL,
+    category TEXT NOT NULL,
+    user_id INTEGER,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE SET NULL
+  );
 `);
 
 const defaultSettings = {
@@ -111,12 +117,12 @@ async function seedOwner() {
   const passwordHash = await bcrypt.hash(env.OWNER_PASSWORD, 12);
   const existing = db.prepare("SELECT id FROM users WHERE email = ?").get(email);
   if (existing) {
-    db.prepare("UPDATE users SET password_hash = ?, role = 'owner', plan = 'owner' WHERE id = ?").run(passwordHash,existing.id);
+    db.prepare("UPDATE users SET password_hash = ?, role = 'owner' WHERE id = ?").run(passwordHash,existing.id);
     return;
   }
   db.prepare(
-    "INSERT INTO users(name,email,password_hash,role,plan) VALUES(?,?,?,?,?)"
-  ).run("Owner", email, passwordHash, "owner", "owner");
+    "INSERT INTO users(name,email,password_hash,role) VALUES(?,?,?,?)"
+  ).run("Owner", email, passwordHash, "owner");
 }
 
 const app = express();
@@ -158,7 +164,7 @@ function authRequired(req, res, next) {
   if (!token) return res.status(401).json({error:"Authentication required"});
   try {
     const payload = jwt.verify(token, jwtSecret);
-    const user = db.prepare("SELECT id,name,email,role,plan FROM users WHERE id = ?").get(payload.sub);
+    const user = db.prepare("SELECT id,name,email,role FROM users WHERE id = ?").get(payload.sub);
     if (!user) return res.status(401).json({error:"Account no longer exists"});
     req.user = user;
     next();
@@ -198,36 +204,42 @@ function getOrCreateUsage(userId) {
 }
 
 function reserveUsage(user, res) {
-  if (user.role === "owner") return true;
+  if (user.role === "owner") return {date:null,month:null};
   const date = today();
   const month = thisMonth();
   const prefix = user.role === "guest" ? "guest" : "free";
-  const dailyLimit = settingNumber(`${prefix}DailyLimit`,5);
-  const monthlyLimit = settingNumber(`${prefix}MonthlyLimit`,prefix === "guest" ? 50 : 150);
-  db.prepare("INSERT OR IGNORE INTO usage(user_id,date,count) VALUES(?,?,0)").run(user.id,date);
-  db.prepare("INSERT OR IGNORE INTO monthly_usage(user_id,month,count) VALUES(?,?,0)").run(user.id,month);
-  const current = getOrCreateUsage(user.id);
-  if (current.daily >= dailyLimit) {
-    res.status(429).json({error:`The daily limit of ${dailyLimit} uses has been reached. Try again tomorrow.`});
-    return false;
-  }
-  if (current.monthly >= monthlyLimit) {
-    res.status(429).json({error:`The monthly limit of ${monthlyLimit} uses has been reached. It resets next month.`});
-    return false;
-  }
-  return inTransaction(() => {
+  const reservation = inTransaction(() => {
+    const dailyLimit = settingNumber(`${prefix}DailyLimit`,5);
+    const monthlyLimit = settingNumber(`${prefix}MonthlyLimit`,prefix === "guest" ? 50 : 150);
+    db.prepare("INSERT OR IGNORE INTO usage(user_id,date,count) VALUES(?,?,0)").run(user.id,date);
+    db.prepare("INSERT OR IGNORE INTO monthly_usage(user_id,month,count) VALUES(?,?,0)").run(user.id,month);
+    const current = {
+      daily:db.prepare("SELECT count FROM usage WHERE user_id = ? AND date = ?").get(user.id,date).count,
+      monthly:db.prepare("SELECT count FROM monthly_usage WHERE user_id = ? AND month = ?").get(user.id,month).count,
+    };
+    if (current.daily >= dailyLimit) {
+      return {error:`The daily limit of ${dailyLimit} uses has been reached. Try again tomorrow.`};
+    }
+    if (current.monthly >= monthlyLimit) {
+      return {error:`The monthly limit of ${monthlyLimit} uses has been reached. It resets next month.`};
+    }
     db.prepare("UPDATE usage SET count = count + 1 WHERE user_id = ? AND date = ?").run(user.id,date);
     db.prepare("UPDATE monthly_usage SET count = count + 1 WHERE user_id = ? AND month = ?").run(user.id,month);
-    return true;
+    return {allowed:true};
   });
+  if (reservation.error) {
+    res.status(429).json({error:reservation.error});
+    return false;
+  }
+  return {date,month};
 }
 
-function releaseUsage(user) {
-  if (user.role === "owner") return;
-  const date = today();
-  const month = thisMonth();
-  db.prepare("UPDATE usage SET count = MAX(0,count - 1) WHERE user_id = ? AND date = ?").run(user.id,date);
-  db.prepare("UPDATE monthly_usage SET count = MAX(0,count - 1) WHERE user_id = ? AND month = ?").run(user.id,month);
+function releaseUsage(user, reservation) {
+  if (user.role === "owner" || !reservation) return;
+  inTransaction(() => {
+    db.prepare("UPDATE usage SET count = MAX(0,count - 1) WHERE user_id = ? AND date = ?").run(user.id,reservation.date);
+    db.prepare("UPDATE monthly_usage SET count = MAX(0,count - 1) WHERE user_id = ? AND month = ?").run(user.id,reservation.month);
+  });
 }
 
 function inTransaction(operation) {
@@ -246,6 +258,11 @@ function audit(actorId, action, targetId = null, details = null) {
   db.prepare(
     "INSERT INTO audit_logs(actor_id,action,target_id,details) VALUES(?,?,?,?)"
   ).run(actorId, action, targetId, details ? JSON.stringify(details) : null);
+}
+
+function recordError(source, userId = null, category = "upstream_failure") {
+  db.prepare("INSERT INTO error_logs(source,category,user_id) VALUES(?,?,?)")
+    .run(source.slice(0,80),category.slice(0,80),userId);
 }
 
 app.get("/api/health", (_req, res) => {
@@ -274,9 +291,9 @@ app.post("/api/auth/register", async (req, res) => {
   }
   const passwordHash = await bcrypt.hash(password, 12);
   const result = db.prepare(
-    "INSERT INTO users(name,email,password_hash,role,plan) VALUES(?,?,?,?,?)"
-  ).run(name,email,passwordHash,"user","free");
-  const user = db.prepare("SELECT id,name,email,role,plan FROM users WHERE id = ?").get(result.lastInsertRowid);
+    "INSERT INTO users(name,email,password_hash,role) VALUES(?,?,?,?)"
+  ).run(name,email,passwordHash,"user");
+  const user = db.prepare("SELECT id,name,email,role FROM users WHERE id = ?").get(result.lastInsertRowid);
   audit(user.id,"account.registered",user.id,{email});
   res.status(201).json({token:userToken(user),user});
 });
@@ -288,7 +305,7 @@ app.post("/api/auth/login", async (req, res) => {
   if (!user || !(await bcrypt.compare(password,user.password_hash))) {
     return res.status(401).json({error:"Incorrect email or password"});
   }
-  const publicUser = db.prepare("SELECT id,name,email,role,plan FROM users WHERE id = ?").get(user.id);
+  const publicUser = db.prepare("SELECT id,name,email,role FROM users WHERE id = ?").get(user.id);
   audit(user.id,"account.login",user.id);
   res.json({token:userToken(publicUser),user:publicUser});
 });
@@ -298,9 +315,9 @@ app.post("/api/auth/guest", async (req, res) => {
   const email = `guest-${guestId}@guest.kairoforge.local`;
   const passwordHash = await bcrypt.hash(randomBytes(32).toString("base64url"),12);
   const result = db.prepare(
-    "INSERT INTO users(name,email,password_hash,role,plan) VALUES(?,?,?,?,?)"
-  ).run("Guest",email,passwordHash,"guest","free");
-  const user = db.prepare("SELECT id,name,email,role,plan FROM users WHERE id = ?").get(result.lastInsertRowid);
+    "INSERT INTO users(name,email,password_hash,role) VALUES(?,?,?,?)"
+  ).run("Guest",email,passwordHash,"guest");
+  const user = db.prepare("SELECT id,name,email,role FROM users WHERE id = ?").get(result.lastInsertRowid);
   audit(user.id,"account.guest_created",user.id);
   res.status(201).json({token:userToken(user),user});
 });
@@ -310,13 +327,12 @@ app.get("/api/me", authRequired, (req,res) => res.json(req.user));
 app.get("/api/usage", authRequired, (req,res) => {
   const usage = getOrCreateUsage(req.user.id);
   if (req.user.role === "owner") {
-    return res.json({plan:"owner",unlimited:true,daily:null,monthly:null,remainingToday:null,remainingThisMonth:null,limit:null});
+    return res.json({unlimited:true,daily:null,monthly:null,remainingToday:null,remainingThisMonth:null,limit:null});
   }
   const prefix = req.user.role === "guest" ? "guest" : "free";
   const dailyLimit = settingNumber(`${prefix}DailyLimit`,5);
   const monthlyLimit = settingNumber(`${prefix}MonthlyLimit`,prefix === "guest" ? 50 : 150);
   res.json({
-    plan:req.user.plan,
     limit:dailyLimit,
     monthlyLimit,
     dailyUsed:usage.daily,
@@ -395,7 +411,8 @@ app.post("/api/chat", authRequired, async (req,res) => {
   const prompt = String(req.body.prompt || "").trim();
   if (!prompt) return res.status(400).json({error:"Prompt is required"});
   if (prompt.length > 20000) return res.status(413).json({error:"Prompt exceeds the 20,000 character limit"});
-  if (!reserveUsage(req.user,res)) return;
+  const reservation = reserveUsage(req.user,res);
+  if (!reservation) return;
   const modePrompts = {
     writing:"You are a professional writing assistant. Improve clarity and preserve the user's intent.",
     coding:"You are a senior software engineer. Give correct, secure, practical code guidance.",
@@ -413,7 +430,8 @@ app.post("/api/chat", authRequired, async (req,res) => {
     audit(req.user.id,"ai.chat",conversationId,{mode:req.body.mode || "chat"});
     res.json({text,conversationId});
   } catch (error) {
-    if (!providerSucceeded) releaseUsage(req.user);
+    if (!providerSucceeded) releaseUsage(req.user,reservation);
+    recordError("chat",req.user.id);
     res.status(error.status || 502).json({error:error.message});
   }
 });
@@ -431,7 +449,8 @@ app.post("/api/analyze", authRequired, upload.single("file"), async (req,res) =>
   if (isImageOrPdf && !env.GEMINI_API_KEY) {
     return res.status(503).json({error:"Image and PDF analysis requires GEMINI_API_KEY"});
   }
-  if (!reserveUsage(req.user,res)) return;
+  const reservation = reserveUsage(req.user,res);
+  if (!reservation) return;
   let providerSucceeded = false;
   try {
     let text;
@@ -449,7 +468,8 @@ app.post("/api/analyze", authRequired, upload.single("file"), async (req,res) =>
     audit(req.user.id,"file.analyzed",conversationId,{fileName:req.file.originalname});
     res.json({text,conversationId});
   } catch (error) {
-    if (!providerSucceeded) releaseUsage(req.user);
+    if (!providerSucceeded) releaseUsage(req.user,reservation);
+    recordError("analyze",req.user.id);
     res.status(error.status || 502).json({error:error.message});
   }
 });
@@ -461,7 +481,8 @@ app.post("/api/image", authRequired, async (req,res) => {
   if (!env.OPENAI_API_KEY) {
     return res.status(503).json({error:"Image generation is not configured. Add OPENAI_API_KEY to the server environment."});
   }
-  if (!reserveUsage(req.user,res)) return;
+  const reservation = reserveUsage(req.user,res);
+  if (!reservation) return;
   let providerSucceeded = false;
   try {
     const response = await fetch("https://api.openai.com/v1/images/generations",{
@@ -489,7 +510,8 @@ app.post("/api/image", authRequired, async (req,res) => {
     audit(req.user.id,"image.generated",conversationId);
     res.json({imageUrl,conversationId});
   } catch (error) {
-    if (!providerSucceeded) releaseUsage(req.user);
+    if (!providerSucceeded) releaseUsage(req.user,reservation);
+    recordError("image",req.user.id);
     res.status(error.status || 502).json({error:error.message});
   }
 });
@@ -501,7 +523,8 @@ app.post("/api/video", authRequired, async (req,res) => {
   if (!env.OPENAI_API_KEY) {
     return res.status(503).json({error:"Video generation is not configured. Add OPENAI_API_KEY to the server environment."});
   }
-  if (!reserveUsage(req.user,res)) return;
+  const reservation = reserveUsage(req.user,res);
+  if (!reservation) return;
   let providerSucceeded = false;
   try {
     const response = await fetch("https://api.openai.com/v1/videos",{
@@ -534,7 +557,8 @@ app.post("/api/video", authRequired, async (req,res) => {
       conversationId,
     });
   } catch (error) {
-    if (!providerSucceeded) releaseUsage(req.user);
+    if (!providerSucceeded) releaseUsage(req.user,reservation);
+    recordError("video",req.user.id);
     res.status(error.status || 502).json({error:error.message});
   }
 });
@@ -557,6 +581,7 @@ app.get("/api/video/:id", authRequired, async (req,res) => {
       contentUrl:data.status === "completed" ? `/api/video/${encodeURIComponent(data.id)}/content` : null,
     });
   } catch (error) {
+    recordError("video_status",req.user.id);
     res.status(502).json({error:error.message});
   }
 });
@@ -578,6 +603,7 @@ app.get("/api/video/:id/content", authRequired, async (req,res) => {
     res.set("Cache-Control","private, no-store");
     res.send(Buffer.from(await response.arrayBuffer()));
   } catch (error) {
+    recordError("video_content",req.user.id);
     res.status(502).json({error:error.message});
   }
 });
@@ -586,6 +612,9 @@ app.post("/api/voice/session", authRequired, async (req,res) => {
   if (!env.OPENAI_API_KEY) {
     return res.status(503).json({error:"Real-time voice is not configured. Add OPENAI_API_KEY to the server environment."});
   }
+  const reservation = reserveUsage(req.user,res);
+  if (!reservation) return;
+  let providerSucceeded = false;
   try {
     const response = await fetch("https://api.openai.com/v1/realtime/sessions",{
       method:"POST",
@@ -603,12 +632,15 @@ app.post("/api/voice/session", authRequired, async (req,res) => {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error?.message || `Realtime session failed (${response.status})`);
     if (!data.client_secret?.value) throw new Error("Realtime provider returned no ephemeral client secret");
+    providerSucceeded = true;
     audit(req.user.id,"voice.session",null);
     res.json({
       clientSecret:data.client_secret.value,
       apiBase:env.OPENAI_REALTIME_API_BASE || "https://api.openai.com",
     });
   } catch (error) {
+    if (!providerSucceeded) releaseUsage(req.user,reservation);
+    recordError("voice",req.user.id);
     res.status(502).json({error:error.message});
   }
 });
@@ -641,7 +673,7 @@ app.delete("/api/conversations/:id", authRequired, (req,res) => {
 
 app.get("/api/admin/users", authRequired, ownerRequired, (_req,res) => {
   const users = db.prepare(
-    "SELECT id,name,email,role,plan,created_at FROM users ORDER BY created_at DESC"
+    "SELECT id,name,email,role,created_at FROM users ORDER BY created_at DESC"
   ).all();
   res.json(users);
 });
@@ -652,7 +684,7 @@ app.post("/api/admin/users/:id/role", authRequired, ownerRequired, (req,res) => 
   if (Number(req.params.id) === req.user.id && role !== "owner") {
     return res.status(400).json({error:"The owner account cannot lose owner role"});
   }
-  const result = db.prepare("UPDATE users SET role = ?, plan = ? WHERE id = ?").run(role,role === "owner" ? "owner" : "free",req.params.id);
+  const result = db.prepare("UPDATE users SET role = ? WHERE id = ?").run(role,req.params.id);
   if (!result.changes) return res.status(404).json({error:"User not found"});
   audit(req.user.id,"user.role_updated",Number(req.params.id),{role});
   res.json({message:"User role updated"});
@@ -710,6 +742,13 @@ app.get("/api/admin/audit", authRequired, ownerRequired, (_req,res) => {
   res.json(rows);
 });
 
+app.get("/api/admin/errors", authRequired, ownerRequired, (_req,res) => {
+  const rows = db.prepare("SELECT id,source,category,user_id,created_at FROM error_logs ORDER BY id DESC LIMIT 500").all();
+  res.json(rows);
+});
+
+app.use("/api", (_req,res) => res.status(404).json({error:"API route not found"}));
+
 const distDir = path.join(root,"dist");
 if (fs.existsSync(distDir)) {
   app.use(express.static(distDir,{maxAge:"1h"}));
@@ -718,9 +757,11 @@ if (fs.existsSync(distDir)) {
 
 app.use((error,_req,res,_next) => {
   if (error instanceof multer.MulterError) {
+    recordError("upload",null,error.code);
     return res.status(400).json({error:error.code === "LIMIT_FILE_SIZE" ? "File exceeds the 20 MB limit" : error.message});
   }
-  console.error(error);
+  recordError("http",null,error?.name || "request_error");
+  console.error(`Unhandled request error (${error?.name || "Error"})`);
   res.status(500).json({error:"An unexpected server error occurred"});
 });
 

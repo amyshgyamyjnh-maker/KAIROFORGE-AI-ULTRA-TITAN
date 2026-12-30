@@ -109,6 +109,7 @@ function render() {
                 ${feature("writing","✎",t.writing,t.draftImprove)}
                 ${feature("coding","‹›",t.coding,t.codeDebug)}
                 ${feature("translate","文",t.translate,t.languagePair)}
+                ${feature("math","∑",t.math,language === "ar" ? "شرح المسائل خطوة بخطوة" : "Step-by-step tutoring")}
               </div>
             </div>
             <div class="composer-wrap">
@@ -158,6 +159,8 @@ function render() {
             <div class="admin-list" id="owner-users"></div>
             <h4>${language === "ar" ? "سجل التدقيق" : "Audit log"}</h4>
             <div class="admin-list" id="owner-audit"></div>
+            <h4>${language === "ar" ? "سجل الأخطاء" : "Error log"}</h4>
+            <div class="admin-list" id="owner-errors"></div>
           </section>
           <div class="status" id="account-status" role="status"></div>
           <div class="modal-actions">
@@ -224,6 +227,7 @@ function selectFeature(feature) {
     writing: "Paste or describe what you want to write.",
     coding: "Describe the code task or paste code to review.",
     translate: "Enter the text to translate.",
+    math: "Share a math problem or school question to work through step by step.",
   };
   if (feature === "voice") toggleVoice();
   else if (prompts[feature]) addMessage("assistant", prompts[feature]);
@@ -447,14 +451,17 @@ async function refreshOwnerDashboard() {
   if (account?.role !== "owner") return;
   const status = document.querySelector("#account-status");
   try {
-    const [usersResponse,settingsResponse,statsResponse,auditResponse] = await Promise.all([
-      api("/api/admin/users"),api("/api/admin/settings"),api("/api/admin/stats"),api("/api/admin/audit"),
+    const [usersResponse,settingsResponse,statsResponse,auditResponse,errorsResponse] = await Promise.all([
+      api("/api/admin/users"),api("/api/admin/settings"),api("/api/admin/stats"),
+      api("/api/admin/audit"),api("/api/admin/errors"),
     ]);
-    const [users,settings,stats,logs] = await Promise.all([
-      readJson(usersResponse),readJson(settingsResponse),readJson(statsResponse),readJson(auditResponse),
+    const [users,settings,stats,logs,errors] = await Promise.all([
+      readJson(usersResponse),readJson(settingsResponse),readJson(statsResponse),
+      readJson(auditResponse),readJson(errorsResponse),
     ]);
     for (const [response,data] of [
-      [usersResponse,users],[settingsResponse,settings],[statsResponse,stats],[auditResponse,logs],
+      [usersResponse,users],[settingsResponse,settings],[statsResponse,stats],
+      [auditResponse,logs],[errorsResponse,errors],
     ]) {
       if (!response.ok) throw new Error(data.error || "Could not load owner dashboard");
     }
@@ -483,6 +490,10 @@ async function refreshOwnerDashboard() {
     const auditBox = document.querySelector("#owner-audit");
     auditBox.replaceChildren();
     logs.slice(0,100).forEach((log) => appendAdminText(auditBox,`#${log.id} · ${log.action} · ${log.created_at}`));
+    const errorsBox = document.querySelector("#owner-errors");
+    errorsBox.replaceChildren();
+    errors.slice(0,100).forEach((error) =>
+      appendAdminText(errorsBox,`#${error.id} · ${error.source} · ${error.category} · ${error.created_at}`));
   } catch (error) {
     if (status) status.textContent = error.message || copy[language].apiUnavailable;
   }
