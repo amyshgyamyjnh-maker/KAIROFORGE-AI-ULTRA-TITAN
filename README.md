@@ -90,6 +90,32 @@ For the installed app to reach your backend, add a repository Actions variable n
 
 Android requires the `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, and `INTERNET` permissions. WebRTC requires HTTPS or a trusted local HTTP development environment and microphone permission approval.
 
+## V3 INFINITY EDITION
+
+The current UI and feature set carries the KAIROFORGE AI ULTRA — TITAN EXCLUSIVE V3 INFINITY EDITION identity: ultra-dark neon-purple glass styling (`src/infinity.css`), 3D cards, cinematic aurora motion, a phone bottom navigation bar and a welcome splash crediting «مصطفى المطور».
+
+New and upgraded modules:
+
+- **TITAN AI chat**: replies in the user's language (Arabic and Iraqi dialect supported; no automatic translation), keeps conversation context, analyzes files, writes content, summarizes and manages chat history.
+- **Live Voice** (`#/voice`, `/api/voice/session`, `/api/voice/history`): Iraqi female voice by default, optional male/deep male voices, dialect/speed/pitch controls, barge-in, microphone mute, reconnect, call states (IDLE, CONNECTING, LISTENING, THINKING, SPEAKING, PAUSED, RECONNECTING, ERROR), RMS-driven wave and spoken commands such as «صوت رجل عميق» or «تكلمي أسرع».
+- **AI Studio** (`#/studio`, `/api/image`, `/api/images`, `/api/images/:id/download`): real image generation, gallery, download and history.
+- **TITAN Code Lab** (`#/codelab`, `/api/code-lab/suggest`, `/api/code-lab/check`): reads project files, suggests edits, shows a real line diff, applies only after approval and runs safe syntax checks without executing code.
+- **Projects and Files**: upload, download, search, delete and per-user ownership checks.
+- **Tools, account, settings, history**: all tools use real provider-backed services; no mock buttons.
+
+Checks and tests:
+
+```bash
+npm test        # Node 22.13+ / 24 / 26 required for node:sqlite
+npm run build
+```
+
+The suite (`test/titan.test.js`, `test/server.test.js`, `test/infinity.test.js`) covers auth, role authorization, provider routes, quotas, projects/files, image gallery isolation, voice options/commands/history, code lab prompt/diff/syntax checks, database migration, persistence and deployment safety.
+
+Deployment notes for the AppJet web build: `Dockerfile` serves the Express API and built web client on port 3000 (`node:26-alpine`). Set `JWT_SECRET`, `GEMINI_API_KEY` and `OPENAI_API_KEY` in Settings → Environment variables before publishing; without provider keys the app still serves, but AI features return an explicit configuration error (never a fake response).
+
+Android APK is not compiled by AppJet; the Capacitor project remains source-only here. Build it locally or in Android Studio with `npm run android:sync && npm run android:build` after setting `VITE_API_URL` to the deployed HTTPS API URL.
+
 ## API behavior
 
 - Registered users and guests receive server-enforced configurable daily and monthly limits.
