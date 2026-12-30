@@ -1,0 +1,194 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {spawn} from "node:child_process";
+import path from "node:path";
+import os from "node:os";
+import {rmSync} from "node:fs";
+import {fileURLToPath} from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(here,"..");
+const endpoint = (port,path) => `http://127.0.0.1:${port}${path}`;
+
+async function waitForServer(process, url) {
+  for (let attempt=0; attempt<80; attempt++) {
+    if (process.exitCode !== null) throw new Error(`Server exited with code ${process.exitCode}`);
+    try {
+      if ((await fetch(url)).ok) return;
+    } catch {}
+    await new Promise((resolve) => setTimeout(resolve,50));
+  }
+  throw new Error("Server did not start");
+}
+
+async function jsonRequest(port,path,{method="GET",token,body,form}={}) {
+  const headers = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (form) body = form;
+  const response = await fetch(endpoint(port,path),{
+    method,
+    headers,
+    body:body === undefined ? undefined : form || JSON.stringify(body),
+  });
+  const data = response.status === 204 ? null : await response.json();
+  return {response,data};
+}
+
+test("API auth, authorization, AI routes, account persistence and admin actions", async (t) => {
+  const port = 18787;
+  const databasePath = path.join(os.tmpdir(),`kairoforge-test-${process.pid}-${Date.now()}.sqlite`);
+  const server = spawn(process.execPath,[path.join(root,"server/index.js")],{
+    cwd:root,
+    env:{
+      ...process.env,
+      NODE_OPTIONS:`--import=${path.join(root,"test-support/mock-providers.js")}`,
+      PORT:String(port),
+      DATABASE_PATH:databasePath,
+      JWT_SECRET:"test-secret-at-least-32-characters-long",
+      OWNER_EMAIL:"owner@example.com",
+      OWNER_PASSWORD:"OwnerPassword123!",
+      GEMINI_API_KEY:"test-gemini-key",
+      OPENAI_API_KEY:"test-openai-key",
+    },
+    stdio:["ignore","ignore","pipe"],
+  });
+  t.after(async () => {
+    if (server.exitCode === null) {
+      const exited = new Promise((resolve) => server.once("exit",resolve));
+      server.kill("SIGTERM");
+      await exited;
+    }
+    for (const suffix of ["","-shm","-wal"]) rmSync(`${databasePath}${suffix}`,{force:true});
+  });
+  await waitForServer(server,endpoint(port,"/api/health"));
+
+  const health = await fetch(endpoint(port,"/api/health")).then((response) => response.json());
+  assert.deepEqual(health,{status:"ok",database:"ok",geminiConfigured:true,openAiConfigured:true});
+
+  const ownerLogin = await jsonRequest(port,"/api/auth/login",{
+    method:"POST",body:{email:"owner@example.com",password:"OwnerPassword123!"},
+  });
+  assert.equal(ownerLogin.response.status,200);
+  const ownerToken = ownerLogin.data.token;
+
+  const registered = await jsonRequest(port,"/api/auth/register",{
+    method:"POST",body:{name:"Test User",email:"test@example.com",password:"Password123!"},
+  });
+  assert.equal(registered.response.status,201);
+  const userToken = registered.data.token;
+  assert.equal(registered.data.user.role,"user");
+  assert.equal((await jsonRequest(port,"/api/auth/register",{
+    method:"POST",body:{name:"Test User",email:"test@example.com",password:"Password123!"},
+  })).response.status,409);
+  assert.equal((await jsonRequest(port,"/api/auth/login",{
+    method:"POST",body:{email:"test@example.com",password:"wrong"},
+  })).response.status,401);
+  assert.equal((await jsonRequest(port,"/api/me",{token:userToken})).data.email,"test@example.com");
+  assert.equal((await jsonRequest(port,"/api/admin/users",{token:userToken})).response.status,403);
+  assert.equal((await jsonRequest(port,"/api/admin/users",{token:ownerToken})).response.status,200);
+  assert.equal((await jsonRequest(port,"/api/admin/users",{token:"invalid"})).response.status,401);
+
+  const failedProvider = await jsonRequest(port,"/api/chat",{
+    method:"POST",token:userToken,body:{prompt:"simulate provider failure"},
+  });
+  assert.equal(failedProvider.response.status,502);
+  let usage = await jsonRequest(port,"/api/usage",{token:userToken});
+  assert.equal(usage.data.remainingToday,5,"failed upstream request must release its reserved free use");
+
+  const chat = await jsonRequest(port,"/api/chat",{
+    method:"POST",token:userToken,body:{prompt:"Hello",mode:"chat"},
+  });
+  assert.equal(chat.response.status,200);
+  assert.equal(chat.data.text,"Mock Gemini analysis result");
+  const history = await jsonRequest(port,`/api/conversations/${chat.data.conversationId}`,{token:userToken});
+  assert.deepEqual(history.data.map((message) => message.role),["user","assistant"]);
+  assert.equal((await jsonRequest(port,`/api/conversations/${chat.data.conversationId}`,{token:ownerToken})).response.status,404);
+
+  const file = new FormData();
+  file.append("file",new Blob(["%PDF-1.4 test"],{type:"application/pdf"}),"test.pdf");
+  file.append("prompt","Summarize this document");
+  const analysis = await jsonRequest(port,"/api/analyze",{method:"POST",token:userToken,form:file});
+  assert.equal(analysis.response.status,200);
+  assert.equal(analysis.data.text,"Mock Gemini analysis result");
+  const unsupported = new FormData();
+  unsupported.append("file",new Blob(["document"],{type:"application/msword"}),"test.doc");
+  assert.equal((await jsonRequest(port,"/api/analyze",{method:"POST",token:userToken,form:unsupported})).response.status,415);
+
+  const image = await jsonRequest(port,"/api/image",{
+    method:"POST",token:userToken,body:{prompt:"A purple mountain"},
+  });
+  assert.equal(image.response.status,200);
+  assert.match(image.data.imageUrl,/generated\.png$/);
+
+  const video = await jsonRequest(port,"/api/video",{
+    method:"POST",token:userToken,body:{prompt:"A purple comet"},
+  });
+  assert.equal(video.response.status,202);
+  assert.equal(video.data.jobId,"video-test-1");
+  assert.equal((await jsonRequest(port,"/api/video/video-test-1",{token:ownerToken})).response.status,404);
+  const videoStatus = await jsonRequest(port,"/api/video/video-test-1",{token:userToken});
+  assert.equal(videoStatus.data.status,"completed");
+  const videoContent = await fetch(endpoint(port,"/api/video/video-test-1/content"),{
+    headers:{Authorization:`Bearer ${userToken}`},
+  });
+  assert.equal(videoContent.status,200);
+  assert.equal(videoContent.headers.get("content-type"),"video/mp4");
+  assert.equal((await fetch(endpoint(port,"/api/video/video-test-1/content"),{
+    headers:{Authorization:`Bearer ${ownerToken}`},
+  })).status,404);
+
+  const voice = await jsonRequest(port,"/api/voice/session",{method:"POST",token:userToken,body:{}});
+  assert.equal(voice.response.status,200);
+  assert.equal(voice.data.clientSecret,"ephemeral-test-secret");
+  assert.equal(JSON.stringify(voice.data).includes("test-openai-key"),false);
+
+  const guest = await jsonRequest(port,"/api/auth/guest",{method:"POST",body:{}});
+  assert.equal(guest.response.status,201);
+  assert.equal(guest.data.user.role,"guest");
+  const guestChat = await jsonRequest(port,"/api/chat",{
+    method:"POST",token:guest.data.token,body:{prompt:"Hello guest"},
+  });
+  assert.equal(guestChat.response.status,200);
+  usage = await jsonRequest(port,"/api/usage",{token:guest.data.token});
+  assert.equal(usage.data.remainingToday,4);
+
+  const settings = await jsonRequest(port,"/api/admin/settings",{
+    method:"PUT",token:ownerToken,body:{freeDailyLimit:3,freeMonthlyLimit:30,guestDailyLimit:2,guestMonthlyLimit:20},
+  });
+  assert.equal(settings.response.status,200);
+  assert.equal((await jsonRequest(port,"/api/admin/settings",{token:ownerToken})).data.freeDailyLimit,"3");
+  assert.equal((await jsonRequest(port,"/api/admin/stats",{token:ownerToken})).response.status,200);
+
+  const quotaUser = await jsonRequest(port,"/api/auth/register",{
+    method:"POST",body:{name:"Quota User",email:"quota@example.com",password:"Password123!"},
+  });
+  for (let index=0; index<3; index++) {
+    const response = await jsonRequest(port,"/api/chat",{
+      method:"POST",token:quotaUser.data.token,body:{prompt:`Question ${index + 1}`},
+    });
+    assert.equal(response.response.status,200);
+  }
+  assert.equal((await jsonRequest(port,"/api/chat",{
+    method:"POST",token:quotaUser.data.token,body:{prompt:"One too many"},
+  })).response.status,429);
+  assert.equal((await jsonRequest(port,"/api/usage",{token:quotaUser.data.token})).data.remainingToday,0);
+
+  assert.equal((await jsonRequest(port,"/api/admin/audit",{token:ownerToken})).response.status,200);
+});
+
+test("production server refuses unsafe security defaults", async () => {
+  const result = spawn(process.execPath,[path.join(root,"server/index.js")],{
+    cwd:root,
+    env:{
+      ...process.env,
+      NODE_ENV:"production",
+      JWT_SECRET:"",
+      APP_ORIGIN:"",
+      DATABASE_PATH:path.join(os.tmpdir(),`kairoforge-prod-test-${process.pid}.sqlite`),
+    },
+    stdio:["ignore","ignore","pipe"],
+  });
+  const exitCode = await new Promise((resolve) => result.once("exit",resolve));
+  assert.equal(exitCode,1);
+});
