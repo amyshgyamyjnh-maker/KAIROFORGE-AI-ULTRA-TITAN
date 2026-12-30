@@ -100,9 +100,7 @@ export function codeLab(view) {
 
   applyButton.onclick = () => run(applyButton,async () => {
     if (!suggestion || !suggestion.changed) return;
-    const body = new FormData();
-    body.append("name",suggestion.name);
-    body.append("content",suggestion.after);
+    const body = {name:suggestion.name,content:suggestion.after};
     await api(`/api/files/${suggestion.fileId}`,{method:"PUT",body});
     toast(tr("Edit applied to the project file","تم تطبيق التعديل على ملف المشروع"));
     $("#lab-meta").textContent = `${suggestion.provider} · ${suggestion.model} · ${tr("applied","مُطبَّق")}`;

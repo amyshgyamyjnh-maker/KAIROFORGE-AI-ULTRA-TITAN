@@ -32,6 +32,8 @@ function fileType(name,buffer) {
 
 export function workspaceRoutes({db,audit,authRequired,userToken,persistent,version}) {
   const router = express.Router();
+  // File edits arrive as JSON from Code Lab; the app-level parser only handles the first parser that matches.
+  router.use(express.json({limit:"2mb"}));
   const upload = multer({storage:multer.memoryStorage(),limits:{fileSize:FILE_LIMIT,files:1},defParamCharset:"utf8"});
   const count = (sql,...values) => db.prepare(sql).get(...values).count;
   const storageUsed = (userId) => count("SELECT COALESCE(SUM(size),0) AS count FROM project_files WHERE user_id=?",userId);

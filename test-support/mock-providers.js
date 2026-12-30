@@ -10,6 +10,11 @@ globalThis.fetch = async (input, init = {}) => {
     if (JSON.stringify(request).includes("simulate provider failure")) {
       return Response.json({error:{message:"Simulated provider failure"}},{status:503});
     }
+    if (JSON.stringify(request).includes("TITAN_CODE_LAB")) {
+      return Response.json({
+        candidates:[{content:{parts:[{text:"```js\nexport const value = 2;\n```"}]}}],
+      });
+    }
     return Response.json({
       candidates:[{content:{parts:[{text:"Mock Gemini analysis result"}]}}],
     });
@@ -33,6 +38,11 @@ globalThis.fetch = async (input, init = {}) => {
   }
   if (url.hostname === "api.openai.com" && url.pathname === "/v1/realtime/client_secrets") {
     return Response.json({value:"ephemeral-test-secret"});
+  }
+  if (url.hostname === "images.example.test") {
+    return new Response(new Uint8Array([137,80,78,71,13,10,26,10]),{
+      headers:{"Content-Type":"image/png"},
+    });
   }
   return realFetch(input,init);
 };
