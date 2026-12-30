@@ -36,5 +36,13 @@ const paths = {
   logout:'<path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/>',
   trash:'<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>',
   download:'<path d="M12 4v12M7 12l5 5 5-5M5 21h14"/>',
+  mute:'<path d="M9 5a3 3 0 0 1 6 0v5M15 14a3 3 0 0 1-5 1M5 11a7 7 0 0 0 11 5M12 18v3M4 4l16 16"/>',
+  wave:'<path d="M4 12h2M8 7v10M12 4v16M16 7v10M20 12h-2"/>',
+  close:'<path d="M6 6l12 12M18 6L6 18"/>',
+  check:'<path d="M5 13l4 4L19 7"/>',
+  refresh:'<path d="M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5"/>',
+  play:'<path d="M7 4l13 8-13 8z"/>',
+  globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
+  lock:'<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
 };
 export const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.spark}</svg>`;
