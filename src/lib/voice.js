@@ -2,13 +2,14 @@
 import { api, tr } from "./core.js";
 
 export function createVoice({onState,onText,onError}) {
-  let socket = null, stream = null, input = null, output = null, gain = null;
-  let handle = "", retries = 0, ended = false, paused = false, muted = false, playAt = 0;
+  let socket = null, stream = null, input = null, output = null, gain = null, retryTimer = null;
+  let handle = "", retries = 0, ended = false, paused = false, muted = false, socketError = false, playAt = 0;
   const sources = new Set();
 
   const flush = () => { sources.forEach((source) => source.stop()); sources.clear(); playAt = 0; };
 
   function play(base64) {
+    if (!output || !gain || ended) return;
     const bytes = Uint8Array.from(atob(base64),(c) => c.charCodeAt(0));
     const pcm = new Int16Array(bytes.buffer,0,bytes.length >> 1);
     if (!pcm.length) return;
@@ -30,30 +31,47 @@ export function createVoice({onState,onText,onError}) {
     const session = await api("/api/voice/session",{method:"POST",body:handle ? {resume:handle} : {}});
     if (ended) return;
     if (session.provider !== "gemini") throw new Error(tr("Live voice needs GEMINI_API_KEY on the server.","المحادثة الصوتية تحتاج GEMINI_API_KEY على الخادم."));
+    socketError = false;
     const next = socket = new WebSocket(session.url);
-    next.onopen = () => next.send(JSON.stringify({setup:session.setup}));
+    next.onopen = () => {
+      if (next !== socket || ended || next.readyState !== WebSocket.OPEN) return;
+      next.send(JSON.stringify({setup:session.setup}));
+    };
+    next.onerror = () => {
+      if (next !== socket || ended) return;
+      socketError = true;
+      if (next.readyState === WebSocket.OPEN || next.readyState === WebSocket.CONNECTING) next.close();
+    };
     next.onmessage = async ({data}) => {
-      const message = JSON.parse(typeof data === "string" ? data : await data.text());
-      if (next !== socket) return;
-      if (message.setupComplete) { retries = 0; onState(paused ? "paused" : "listening"); }
-      if (message.sessionResumptionUpdate?.newHandle) handle = message.sessionResumptionUpdate.newHandle;
-      if (message.goAway) next.close();
-      const content = message.serverContent;
-      if (!content) return;
-      if (content.interrupted) flush();
-      if (content.inputTranscription?.text) onText("user",content.inputTranscription.text);
-      if (content.outputTranscription?.text) onText("assistant",content.outputTranscription.text);
-      for (const part of content.modelTurn?.parts || []) if (part.inlineData) play(part.inlineData.data);
-      if (content.turnComplete) onText(null);
+      try {
+        const message = JSON.parse(typeof data === "string" ? data : await data.text());
+        if (next !== socket || ended) return;
+        if (message.setupComplete) { retries = 0; socketError = false; onState(paused ? "paused" : "listening"); }
+        if (message.sessionResumptionUpdate?.newHandle) handle = message.sessionResumptionUpdate.newHandle;
+        if (message.goAway) next.close();
+        const content = message.serverContent;
+        if (!content) return;
+        if (content.interrupted) flush();
+        if (content.inputTranscription?.text) onText("user",content.inputTranscription.text);
+        if (content.outputTranscription?.text) onText("assistant",content.outputTranscription.text);
+        for (const part of content.modelTurn?.parts || []) if (part.inlineData) play(part.inlineData.data);
+        if (content.turnComplete) onText(null);
+      } catch (error) {
+        if (next === socket && !ended) fail(new Error(tr("Could not read the voice server response.","تعذر قراءة استجابة خادم الصوت.")));
+      }
     };
     next.onclose = () => { if (next === socket && !ended) reconnect(); };
   }
 
   function reconnect() {
     socket = null;
-    if (retries >= 3) return fail(new Error(tr("The voice connection was lost.","انقطع الاتصال الصوتي.")));
+    if (retries >= 3) {
+      return fail(new Error(socketError
+        ? tr("A voice connection error occurred. Check your connection and try again.","حدث خطأ في الاتصال الصوتي. تحقق من الاتصال وحاول مرة أخرى.")
+        : tr("The voice connection was lost.","انقطع الاتصال الصوتي.")));
+    }
     onState("reconnecting");
-    setTimeout(() => { if (!ended) connect().catch(fail); },800 * 2 ** retries++);
+    retryTimer = setTimeout(() => { retryTimer = null; if (!ended) connect().catch(fail); },800 * 2 ** retries++);
   }
 
   function fail(error) { stop(); onError(error); }
@@ -87,6 +105,8 @@ export function createVoice({onState,onText,onError}) {
 
   function stop() {
     ended = true;
+    clearTimeout(retryTimer);
+    retryTimer = null;
     flush();
     stream?.getTracks().forEach((track) => track.stop());
     socket?.close();
