@@ -154,3 +154,13 @@ A backup on the same volume does not protect against losing the volume, so keep 
 Set `OWNER_EMAIL` and `OWNER_PASSWORD` before the first server start. The account is created only if it does not exist. An existing account is never given a new password; it is promoted to owner only if its password already equals `OWNER_PASSWORD`.
 
 The owner support Telegram handle from the product brief is `@V6v5V`.
+
+## Latest verification and delivery status
+
+Recorded on 2026-12-30 for the `appjet` branch:
+
+- **Local checks:** the Node API test suite and the production Vite build passed with Node 24. The suite covers authentication and sessions, user isolation, projects, file upload/download/quota checks, TITAN AI chat and provider routing, Live Voice options/session/history, AI Studio image gallery/download/delete isolation, and TITAN Code Lab suggest/apply/syntax-check behavior.
+- **Browser checks (local, test providers only):** registration, login, project and file creation, TITAN AI chat, and AI Studio image generation/save passed with no page or network errors. The Code Lab browser walkthrough selected `main.js` but stopped at a browser-check locator that waited for a hidden `<option>` element; the Code Lab API behavior remains covered by the automated suite and this UI step is recorded as unverified rather than silently treated as passed.
+- **Dependency scan:** 256 npm packages were checked with 0 known high/critical findings. The scan is marked incomplete because the Android Gradle files have no resolved dependency lockfile; Android Gradle dependency versions are not covered by this npm scan.
+- **Live AppJet deployment:** not published yet. The branch has 0 saved Settings environment variables and requires `JWT_SECRET`, `GEMINI_API_KEY`, and `OPENAI_API_KEY`. Real Gemini/OpenAI connectivity and the live deployed workflows have not been verified and must not be reported as tested until those values are saved in Settings → Environment variables and a deployment is checked.
+- **Android APK:** source-only in this workspace and not compiled here. The Capacitor project, Gradle wrapper, and workflow are prepared. Local build requires JDK 21, Android SDK platform 35 and build-tools 35.0.0, then `VITE_API_URL=https://<deployed-api-host>` with `npm run android:sync && npm run android:build`. The workflow uploads `android/app/build/outputs/apk/debug/app-debug.apk` as artifact `kairoforge-ai-ultra-debug-apk`; it runs from manual dispatch or pushes/PRs to `main`. No Android build result or device test has been executed by AppJet.
