@@ -4,12 +4,14 @@ import { icon } from "./lib/icons.js";
 import { mountWorkspace, setMode } from "./pages/workspace.js";
 import { dashboard, tools, notifications, usage, status, help, about } from "./pages/overview.js";
 import { projects, files, history, devtools } from "./pages/library.js";
+import { home } from "./pages/home.js";
 import { auth, profile, settings, security, signOut, applyPreferences } from "./pages/account.js";
 import { voicePage, stopVoice } from "./pages/voice.js";
 import { admin } from "./pages/admin.js";
 
 const pages = () => ({
-  dashboard:[dashboard,"dashboard",tr("Dashboard","لوحة التحكم")],
+  dashboard:[home,"dashboard",tr("Home","الرئيسية")],
+  overview:[dashboard,"chart",tr("Statistics","الإحصائيات")],
   workspace:[(view,mode) => { if (mode) setMode(mode); mountWorkspace(view); },"spark",tr("AI Workspace","مساحة الذكاء")],
   tools:[tools,"tools",tr("Tools Center","مركز الأدوات")],
   voice:[voicePage,"mic",tr("Voice Assistant","المساعد الصوتي")],
@@ -28,6 +30,9 @@ const pages = () => ({
   devtools:[devtools,"wrench",tr("Developer Utilities","أدوات المطور")],
 });
 
+// Only these appear in the side menu; the rest are reached from Settings.
+const menuPages = ["dashboard","workspace","voice","projects","history","settings","admin"];
+
 const app = document.querySelector("#app");
 const route = () => location.hash.replace(/^#\//,"").split("/");
 
@@ -37,7 +42,7 @@ function shell() {
     <div class="shell" data-language="${state.language}">
       <aside class="sidebar" id="sidebar">
         <a class="brand" href="#/dashboard"><img src="/brand/logo.svg" alt="" /><div><b class="titan-brand-title">KAIROFORGE <span>ULTRA</span></b><small>TITAN EDITION</small></div></a>
-        <nav aria-label="${tr("Main","الرئيسية")}">${Object.entries(pages()).filter(([id]) => id !== "devtools" && (id !== "admin" || staff))
+        <nav aria-label="${tr("Main","الرئيسية")}">${Object.entries(pages()).filter(([id]) => menuPages.includes(id) && (id !== "admin" || staff))
           .map(([id,[,name,label]]) => `<a href="#/${id}" data-page="${id}">${icon(name)}<span>${label}</span></a>`).join("")}</nav>
         <button class="ghost" id="logout">${icon("logout")}${tr("Sign out","تسجيل الخروج")}</button>
       </aside>
@@ -118,4 +123,6 @@ window.addEventListener("hashchange",render);
 applyPreferences();
 offline();
 api("/api/health").then((health) => { state.health = health; }).catch(() => {});
-render().finally(() => document.querySelector("#splash")?.remove());
+// The welcome screen stays long enough to be read, without delaying a slow start further.
+const welcomeShown = new Promise((resolve) => setTimeout(resolve,1600));
+Promise.allSettled([render(),welcomeShown]).then(() => document.querySelector("#splash")?.remove());

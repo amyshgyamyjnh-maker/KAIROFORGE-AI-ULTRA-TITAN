@@ -48,6 +48,10 @@ export function resetWorkspace(next = "chat") {
   root = null;
 }
 
+// Text typed on the home screen, placed in the chat composer for the user to send.
+let pendingDraft = "";
+export function draftPrompt(text) { pendingDraft = text.trim(); }
+
 export function setMode(next) {
   if (modes().some(([id]) => id === next)) mode = next;
   if (root) applyMode();
@@ -57,6 +61,7 @@ export function mountWorkspace(view) {
   if (!root || language !== state.language) build();
   view.append(root);
   applyMode();
+  if (pendingDraft) { $("#prompt").value = pendingDraft; pendingDraft = ""; $("#prompt").focus(); }
   loadProviders();
 }
 
