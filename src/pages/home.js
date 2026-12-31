@@ -2,6 +2,7 @@
 import { state, tr, esc } from "../lib/core.js";
 import { icon } from "../lib/icons.js";
 import { draftPrompt } from "./workspace.js";
+import { supportLink } from "../lib/support.js";
 
 export function home(view) {
   const tiles = [
@@ -20,13 +21,16 @@ export function home(view) {
     </header>
     <form class="home-ask" id="ask">
       <input name="prompt" maxlength="20000" autocomplete="off" dir="auto" placeholder="${tr("Ask anything…","اسألني أي شيء…")}" aria-label="${tr("Message","الرسالة")}" />
-      <a class="icon-button" href="#/voice" aria-label="${tr("Live voice","الصوت المباشر")}">${icon("mic")}</a>
       <button class="icon-button primary" aria-label="${tr("Send","إرسال")}">${icon("send")}</button>
     </form>
+    <a class="big-mic" href="#/voice">
+      <span>${icon("mic")}</span><b>${tr("Talk with the AI","تحدّث مع الذكاء")}</b>
+    </a>
     <div class="home-tiles">${tiles.map(([href,name,title,hint]) => `
       <a class="card home-tile" href="${href}">${icon(name)}<strong>${title}</strong><small>${hint}</small></a>`).join("")}
     </div>
     <button class="home-build" disabled>${icon("code")}<span>${tr("Build an app","إنشاء تطبيق")}</span><small>${tr("Not built yet","قيد البناء")}</small></button>
+    ${supportLink("button")}
     <p class="credit">Mustafa Developer</p>`;
   view.querySelector("#ask").onsubmit = (event) => {
     event.preventDefault();

@@ -2,6 +2,10 @@
 // Its element is kept between visits so the open conversation survives navigation.
 import { state, tr, api, request, esc, toast, saveBlob, unreachable } from "../lib/core.js";
 import { icon } from "../lib/icons.js";
+import { Share } from "@capacitor/share";
+import { markdown, plainText } from "../lib/markdown.js";
+import { speak, stopSpeaking } from "../lib/speech.js";
+import { startRecording } from "../lib/dictation.js";
 
 export const modes = () => [
   ["chat","chat",tr("AI Chat","محادثة الذكاء"),tr("Ask anything","اسأل أي شيء")],
@@ -48,7 +52,7 @@ export function resetWorkspace(next = "chat") {
   root = null;
 }
 
-// Text typed on the home screen, placed in the chat composer for the user to send.
+// Text typed on the home screen, sent as soon as the workspace opens.
 let pendingDraft = "";
 export function draftPrompt(text) { pendingDraft = text.trim(); }
 
@@ -61,7 +65,7 @@ export function mountWorkspace(view) {
   if (!root || language !== state.language) build();
   view.append(root);
   applyMode();
-  if (pendingDraft) { $("#prompt").value = pendingDraft; pendingDraft = ""; $("#prompt").focus(); }
+  if (pendingDraft) { $("#prompt").value = pendingDraft; pendingDraft = ""; send(); }
   loadProviders();
 }
 
@@ -84,11 +88,12 @@ function build() {
       <p id="hint"></p>
     </div>
     <div class="composer-wrap">
+      <div class="dictation-state" id="dictation-state" role="status"></div>
       <div class="attachment" id="attachment"></div>
       <div class="composer">
         <button class="icon-button" id="attach" title="${tr("Attach file","إرفاق ملف")}" aria-label="${tr("Attach file","إرفاق ملف")}">${icon("clip")}</button>
         <textarea id="prompt" rows="1" maxlength="20000"></textarea>
-        <button class="icon-button" id="voice" title="${tr("Real-time voice","محادثة صوتية")}" aria-label="${tr("Real-time voice","محادثة صوتية")}">${icon("mic")}</button>
+        <button class="icon-button" id="dictate" title="${tr("Speak to type","تحدّث للكتابة")}" aria-label="${tr("Speak to type","تحدّث للكتابة")}">${icon("mic")}</button>
         <button class="icon-button primary" id="send" title="${tr("Send","إرسال")}" aria-label="${tr("Send","إرسال")}">${icon("send")}</button>
       </div>
       <input type="file" id="file" class="hidden" accept="image/png,image/jpeg,image/webp,image/heic,.pdf,.txt,.md,.csv,.json,.js,.ts,.html,.css,.xml,.yaml,.yml" />
@@ -101,14 +106,14 @@ function build() {
   showAttachment();
   $("#mode").onchange = (event) => setMode(event.target.value);
   $("#provider").onchange = (event) => { provider = event.target.value; };
-  $("#new-chat").onclick = () => { conversation = null; attachment = null; $("#messages").innerHTML = ""; $("#welcome").classList.remove("hidden"); $("#prompt").value = ""; showAttachment(); };
+  $("#new-chat").onclick = () => { stopSpeaking(); conversation = null; attachment = null; $("#messages").innerHTML = ""; $("#welcome").classList.remove("hidden"); $("#prompt").value = ""; showAttachment(); };
   $("#send").onclick = send;
   $("#prompt").onkeydown = (event) => {
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); send(); }
   };
   $("#attach").onclick = () => $("#file").click();
   $("#file").onchange = (event) => { attachment = event.target.files[0] || null; event.target.value = ""; showAttachment(); };
-  $("#voice").onclick = () => { location.hash = "#/voice"; };
+  $("#dictate").onclick = dictate;
 }
 
 function applyMode() {
@@ -134,15 +139,122 @@ function showAttachment() {
   if (attachment) box.querySelector("button").onclick = () => { attachment = null; showAttachment(); };
 }
 
-function addMessage(role,content) {
+let recording = null;
+
+export function cancelDictation() {
+  recording?.cancel();
+  recording = null;
+  if (!root) return;
+  $("#dictate").classList.remove("recording");
+  $("#dictation-state").textContent = "";
+}
+
+// Speech becomes text in the box, where the user reads and edits it before sending.
+async function dictate() {
+  const button = $("#dictate"), status = $("#dictation-state");
+  button.disabled = true;
+  try {
+    if (!recording) {
+      stopSpeaking();
+      recording = await startRecording(() => dictate());
+      button.classList.add("recording");
+      status.textContent = tr("Recording… tap the microphone again to finish.","جارٍ التسجيل… اضغط الميكروفون مرة أخرى للإنهاء.");
+      return;
+    }
+    const current = recording;
+    recording = null;
+    button.classList.remove("recording");
+    status.textContent = tr("Turning speech into text…","جارٍ تحويل الكلام إلى نص…");
+    const form = new FormData();
+    form.append("audio",await current.stop(),"speech.wav");
+    const {text} = await api("/api/transcribe",{method:"POST",body:form});
+    if (!text) toast(tr("No speech was heard.","لم يُسمع أي كلام."),"error");
+    else {
+      const box = $("#prompt");
+      box.value = box.value.trim() ? `${box.value.trim()} ${text}` : text;
+      box.focus();
+    }
+    status.textContent = text ? tr("Check the text, then press send.","راجع النص ثم اضغط إرسال.") : "";
+  } catch (error) {
+    status.textContent = "";
+    toast(error.message,"error");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = text;
+    document.body.append(area);
+    area.select();
+    const copied = document.execCommand("copy");
+    area.remove();
+    if (!copied) return toast(tr("Could not copy.","تعذر النسخ."),"error");
+  }
+  toast(tr("Copied","تم النسخ"));
+}
+
+async function shareText(text) {
+  try {
+    await Share.share({text});
+  } catch (error) {
+    // Closing the share sheet is not a failure; a browser without one gets a copy instead.
+    if (!/cancel|abort/i.test(`${error.name} ${error.message}`)) await copyText(text);
+  }
+}
+
+// The four tools under every message.
+function messageActions(content) {
+  const bar = document.createElement("div");
+  bar.className = "message-actions";
+  const add = (name,label,action) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.action = name;
+    button.title = label;
+    button.innerHTML = `${icon(name)}<span>${label}</span>`;
+    button.onclick = () => action(button);
+    bar.append(button);
+  };
+  add("copy",tr("Copy","نسخ"),() => copyText(content));
+  add("share",tr("Share","مشاركة"),() => shareText(content));
+  add("listen",tr("Listen","استماع"),async (button) => {
+    const label = button.querySelector("span");
+    if (button.classList.contains("playing")) return stopSpeaking();
+    try {
+      const reset = () => { button.classList.remove("playing"); label.textContent = tr("Listen","استماع"); };
+      const playing = speak(content,reset);
+      button.classList.add("playing");
+      label.textContent = tr("Stop","إيقاف");
+      await playing;
+    } catch (error) {
+      toast(error.message,"error");
+    }
+  });
+  add("explain",tr("Explain","شرح"),() => {
+    if (busy) return toast(tr("Wait for the current reply first.","انتظر الرد الحالي أولاً."),"error");
+    send(`${tr("Explain this text in simple words:","اشرح هذا النص بأسلوب بسيط:")}\n\n${plainText(content).slice(0,18000) || content.slice(0,18000)}`);
+  });
+  return bar;
+}
+
+function addMessage(role,content,{actions = true} = {}) {
   $("#welcome").classList.add("hidden");
   const element = document.createElement("div");
   element.className = `message ${role}`;
   const bubble = document.createElement("div");
   bubble.className = "bubble";
   bubble.dir = "auto";
-  bubble.textContent = content;
+  if (role === "assistant") {
+    bubble.classList.add("markdown");
+    bubble.innerHTML = markdown(content);
+  } else bubble.textContent = content;
   element.append(bubble);
+  if (actions && content) element.append(messageActions(content));
   $("#messages").append(element);
   $("#messages").scrollTop = $("#messages").scrollHeight;
   return bubble;
@@ -155,16 +267,20 @@ function addImage(url) {
   addMessage("assistant","").append(image);
 }
 
-async function send() {
-  const prompt = $("#prompt").value.trim();
+// `preset` sends a ready-made text (Explain) and leaves the draft and attachment alone.
+async function send(preset) {
+  const fixed = typeof preset === "string" ? preset : "";
+  if (recording) return;
+  const prompt = fixed || $("#prompt").value.trim();
   if (busy || (!prompt && !attachment)) return;
   busy = true;
   $("#send").disabled = true;
-  const file = attachment;
+  const file = fixed ? null : attachment;
   const current = conversation;
   addMessage("user",prompt || file.name);
-  $("#prompt").value = "";
-  const pending = addMessage("assistant",tr("Working…","جارٍ العمل…"));
+  if (!fixed) $("#prompt").value = "";
+  $("#dictation-state").textContent = "";
+  const pending = addMessage("assistant",tr("Working…","جارٍ العمل…"),{actions:false});
   pending.classList.add("pending");
   try {
     let data;
@@ -177,8 +293,8 @@ async function send() {
       data = await api("/api/analyze",{method:"POST",body:form});
       if (attachment === file) { attachment = null; showAttachment(); }
     } else {
-      const path = mode === "image" ? "/api/image" : mode === "video" ? "/api/video" : "/api/chat";
-      data = await api(path,{method:"POST",body:{prompt,mode,provider,conversationId:current}});
+      const path = fixed ? "/api/chat" : mode === "image" ? "/api/image" : mode === "video" ? "/api/video" : "/api/chat";
+      data = await api(path,{method:"POST",body:{prompt,mode:fixed ? "chat" : mode,provider,conversationId:current}});
     }
     // The user may have opened another chat while waiting.
     if (!pending.isConnected) return;
@@ -198,7 +314,7 @@ async function send() {
     pending.classList.remove("pending");
     pending.classList.add("failed");
     pending.textContent = error.message;
-    if (!$("#prompt").value) $("#prompt").value = prompt;
+    if (!fixed && !$("#prompt").value) $("#prompt").value = prompt;
   } finally {
     busy = false;
     if (root) $("#send").disabled = false;
@@ -206,7 +322,7 @@ async function send() {
 }
 
 async function monitorVideo(jobId) {
-  const status = addMessage("assistant",tr("Video generation is processing","جارٍ تجهيز الفيديو"));
+  const status = addMessage("assistant",tr("Video generation is processing","جارٍ تجهيز الفيديو"),{actions:false});
   for (let attempt = 0; attempt < 60; attempt++) {
     await new Promise((resolve) => setTimeout(resolve,10_000));
     try {

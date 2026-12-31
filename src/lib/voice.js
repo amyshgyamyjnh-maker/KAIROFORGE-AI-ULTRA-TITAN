@@ -85,7 +85,12 @@ export function createVoice({onState,onText,onError}) {
       gain = output.createGain();
       gain.connect(output.destination);
       // The microphone comes first, so a refusal does not use up quota.
-      stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+      } catch (error) {
+        throw new Error(error.name === "NotFoundError" ? tr("No microphone was found on this device.","لم يُعثر على ميكروفون في هذا الجهاز.")
+          : tr("Allow microphone access, then try again.","اسمح بالوصول إلى الميكروفون ثم أعد المحاولة."));
+      }
       await input.audioWorklet.addModule("/pcm/worklet.js");
       await Promise.all([input.resume(),output.resume()]);
       if (ended) return stop();

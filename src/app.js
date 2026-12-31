@@ -1,7 +1,10 @@
 import "./styles.css";
 import { state, tr, api, setSession, esc, empty, loading } from "./lib/core.js";
 import { icon } from "./lib/icons.js";
-import { mountWorkspace, setMode } from "./pages/workspace.js";
+import { mountWorkspace, setMode, cancelDictation } from "./pages/workspace.js";
+import { stopSpeaking } from "./lib/speech.js";
+import { developer } from "./pages/developer.js";
+import { supportLink } from "./lib/support.js";
 import { dashboard, tools, notifications, usage, status, help, about } from "./pages/overview.js";
 import { projects, files, history, devtools } from "./pages/library.js";
 import { home } from "./pages/home.js";
@@ -28,10 +31,11 @@ const pages = () => ({
   status:[status,"pulse",tr("System Status","حالة النظام")],
   about:[about,"info",tr("About","حول التطبيق")],
   devtools:[devtools,"wrench",tr("Developer Utilities","أدوات المطور")],
+  developer:[developer,"pulse",tr("Developer Dashboard","لوحة المطورين")],
 });
 
 // Only these appear in the side menu; the rest are reached from Settings.
-const menuPages = ["dashboard","workspace","voice","projects","history","settings","admin"];
+const menuPages = ["dashboard","workspace","voice","projects","history","settings","developer","admin"];
 
 const app = document.querySelector("#app");
 const route = () => location.hash.replace(/^#\//,"").split("/");
@@ -42,8 +46,9 @@ function shell() {
     <div class="shell" data-language="${state.language}">
       <aside class="sidebar" id="sidebar">
         <a class="brand" href="#/dashboard"><img src="/brand/logo.svg" alt="" /><div><b class="titan-brand-title">KAIROFORGE <span>ULTRA</span></b><small>TITAN EDITION</small></div></a>
-        <nav aria-label="${tr("Main","الرئيسية")}">${Object.entries(pages()).filter(([id]) => menuPages.includes(id) && (id !== "admin" || staff))
+        <nav aria-label="${tr("Main","الرئيسية")}">${Object.entries(pages()).filter(([id]) => menuPages.includes(id) && (id !== "admin" || staff) && (id !== "developer" || ["owner","developer"].includes(state.account.role)))
           .map(([id,[,name,label]]) => `<a href="#/${id}" data-page="${id}">${icon(name)}<span>${label}</span></a>`).join("")}</nav>
+        ${supportLink("ghost")}
         <button class="ghost" id="logout">${icon("logout")}${tr("Sign out","تسجيل الخروج")}</button>
       </aside>
       <button class="backdrop" id="backdrop" aria-label="${tr("Close menu","إغلاق القائمة")}"></button>
@@ -75,6 +80,8 @@ async function render() {
   document.documentElement.dir = state.language === "ar" ? "rtl" : "ltr";
   let [page,id] = route();
   if (page !== "voice") stopVoice();
+  stopSpeaking();
+  cancelDictation();
   if (!state.token) {
     stopVoice();
     app.innerHTML = `<div id="content" class="content"><div></div></div>`;

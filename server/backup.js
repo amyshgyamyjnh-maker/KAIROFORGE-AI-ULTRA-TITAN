@@ -19,9 +19,11 @@ export function backupTools(databasePath) {
       fs.mkdirSync(directory,{recursive:true});
       const name = `kairoforge-${kind}-${new Date().toISOString().replace(/[:.]/g,"-")}.sqlite`;
       db.prepare("VACUUM INTO ?").run(path.join(directory,name));
-      // Only manual copies rotate; pre-migration copies are kept.
-      list().filter((item) => item.name.startsWith("kairoforge-manual-")).slice(KEEP)
-        .forEach((item) => fs.rmSync(path.join(directory,item.name),{force:true}));
+      // Manual and daily copies rotate separately; pre-migration copies are kept.
+      if (kind === "manual" || kind === "auto") {
+        list().filter((item) => item.name.startsWith(`kairoforge-${kind}-`)).slice(KEEP)
+          .forEach((item) => fs.rmSync(path.join(directory,item.name),{force:true}));
+      }
       return name;
     },
     file(name) {

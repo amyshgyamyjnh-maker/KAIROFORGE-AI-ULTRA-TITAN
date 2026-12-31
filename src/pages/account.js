@@ -1,6 +1,8 @@
 // Sign-in, profile, settings and the security center.
 import { state, tr, api, esc, load, empty, date, run, toast, setSession, actionNames, apiBase, isNative } from "../lib/core.js";
 import { resetWorkspace } from "./workspace.js";
+import { supportLink } from "../lib/support.js";
+import { speechPrefs, speak } from "../lib/speech.js";
 
 const serverForm = () => !isNative ? "" : `<form class="card inline-form" id="server">
   <input name="server" type="url" dir="ltr" pattern="https://.+" placeholder="https://your-app.up.railway.app" value="${esc(apiBase())}" required aria-label="${tr("Server address","عنوان الخادم")}" />
@@ -30,7 +32,7 @@ export function auth(view,register) {
       <button class="button primary">${register ? tr("Create account","إنشاء حساب") : tr("Sign in","تسجيل الدخول")}</button>
       <button type="button" class="button" id="guest">${tr("Continue as guest","المتابعة كضيف")}</button>
       <a href="#/${register ? "login" : "register"}">${register ? tr("I already have an account","لدي حساب") : tr("Create a new account","إنشاء حساب جديد")}</a>
-    </form>${serverForm()}</div>`;
+    </form>${supportLink("button")}${serverForm()}</div>`;
   const form = view.querySelector("#auth");
   const enter = (path,body) => async () => {
     const data = await api(path,{method:"POST",body});
@@ -55,7 +57,7 @@ export function signOut() {
 
 export function profile(view) {
   const me = state.account;
-  const roles = {guest:tr("Guest","ضيف"),user:tr("User","مستخدم"),admin:tr("Admin","مشرف"),owner:tr("Owner","المالك")};
+  const roles = {guest:tr("Guest","ضيف"),user:tr("User","مستخدم"),developer:tr("Developer","مطور"),admin:tr("Admin","مشرف"),owner:tr("Owner","المالك")};
   view.innerHTML = `<article class="card profile"><div class="avatar">${esc(me.name.slice(0,1).toUpperCase())}</div>
       <div><h3 dir="auto">${esc(me.name)}</h3><p>${me.role === "guest" ? "" : esc(me.email)}</p><span class="pill info">${roles[me.role]}</span></div></article>
     ${me.role === "guest" ? `<p class="note">${tr("Create an account to keep your work across devices.","أنشئ حساباً للاحتفاظ بعملك على كل أجهزتك.")}</p><a class="button primary" href="#/register">${tr("Create account","إنشاء حساب")}</a>` : ""}
@@ -86,10 +88,20 @@ export function settings(view,_id,redraw) {
       ${pick("kf-text",tr("Text size","حجم الخط"),localStorage.getItem("kf-text") || "normal",[["normal",tr("Normal","عادي")],["large",tr("Large","كبير")]])}
       ${pick("kf-motion",tr("Animations","الحركة"),localStorage.getItem("kf-motion") || "on",[["on",tr("On","مفعّلة")],["off",tr("Off","متوقفة")]])}
     </form>
+    <form class="card settings" id="speech">
+      <h3>${tr("Reading aloud","القراءة الصوتية")}</h3>
+      ${pick("kf-tts-engine",tr("Voice source","مصدر الصوت"),speechPrefs().engine,[["auto",tr("Device voice when available","صوت الجهاز إن وجد")],["server",tr("Gemini voice","صوت Gemini")]])}
+      ${pick("kf-tts-language",tr("Language","اللغة"),speechPrefs().language,[["auto",tr("Automatic","تلقائي")],["ar","العربية"],["en","English"]])}
+      ${pick("kf-tts-voice",tr("Gemini voice","صوت Gemini"),speechPrefs().serverVoice,["Kore","Puck","Charon","Aoede","Fenrir","Leda"].map((name) => [name,name]))}
+      ${pick("kf-tts-device",tr("Device voice","صوت الجهاز"),speechPrefs().deviceVoice,[["",tr("Default","الافتراضي")],...(window.speechSynthesis?.getVoices() || []).filter((voice) => /^(ar|en)/.test(voice.lang)).map((voice) => [esc(voice.name),esc(`${voice.name} (${voice.lang})`)])])}
+      <button type="button" class="button" id="try-voice">${tr("Try the voice","جرّب الصوت")}</button>
+    </form>
     <div class="grid tools">
       ${[["#/profile",tr("Account","الحساب")],["#/security",tr("Security and privacy","الأمان والخصوصية")],["#/notifications",tr("Notifications","الإشعارات")],["#/status",tr("AI and integrations","الذكاء والتكاملات")],["#/files",tr("Files","الملفات")],["#/overview",tr("Statistics","الإحصائيات")],["#/usage",tr("Usage & Limits","الاستخدام والحدود")],["#/help",tr("Help Center","المساعدة")],["#/about",tr("About","حول التطبيق")],...(state.account.role === "owner" ? [["#/admin",tr("System settings","إعدادات النظام")]] : [])]
         .map(([href,label]) => `<a class="card tool" href="${href}"><strong>${label}</strong></a>`).join("")}
-    </div>${serverForm()}`;
+    </div>${supportLink("button primary")}${serverForm()}`;
+  view.querySelector("#speech").onchange = (event) => localStorage.setItem(event.target.name,event.target.value);
+  view.querySelector("#try-voice").onclick = (event) => run(event.currentTarget,() => speak(tr("Hello, this is KAIROFORGE AI ULTRA.","مرحباً، أنا كايروفورج للذكاء الاصطناعي."),() => {}));
   view.querySelector("#prefs").onchange = (event) => {
     const {name,value} = event.target;
     if (name === "language") {
