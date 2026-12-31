@@ -87,7 +87,7 @@ export function settings(view,_id,redraw) {
       ${pick("kf-motion",tr("Animations","الحركة"),localStorage.getItem("kf-motion") || "on",[["on",tr("On","مفعّلة")],["off",tr("Off","متوقفة")]])}
     </form>
     <div class="grid tools">
-      ${[["#/profile",tr("Account","الحساب")],["#/security",tr("Security and privacy","الأمان والخصوصية")],["#/notifications",tr("Notifications","الإشعارات")],["#/status",tr("AI and integrations","الذكاء والتكاملات")],["#/files",tr("Files","الملفات")],...(state.account.role === "owner" ? [["#/admin",tr("System settings","إعدادات النظام")]] : [])]
+      ${[["#/profile",tr("Account","الحساب")],["#/security",tr("Security and privacy","الأمان والخصوصية")],["#/notifications",tr("Notifications","الإشعارات")],["#/status",tr("AI and integrations","الذكاء والتكاملات")],["#/files",tr("Files","الملفات")],["#/overview",tr("Statistics","الإحصائيات")],["#/usage",tr("Usage & Limits","الاستخدام والحدود")],["#/help",tr("Help Center","المساعدة")],["#/about",tr("About","حول التطبيق")],...(state.account.role === "owner" ? [["#/admin",tr("System settings","إعدادات النظام")]] : [])]
         .map(([href,label]) => `<a class="card tool" href="${href}"><strong>${label}</strong></a>`).join("")}
     </div>${serverForm()}`;
   view.querySelector("#prefs").onchange = (event) => {

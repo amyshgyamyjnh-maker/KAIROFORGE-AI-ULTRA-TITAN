@@ -1,5 +1,5 @@
 // The voice assistant screen.
-import { tr, esc, toast } from "../lib/core.js";
+import { tr, toast } from "../lib/core.js";
 import { icon } from "../lib/icons.js";
 import { createVoice } from "../lib/voice.js";
 
@@ -22,7 +22,6 @@ export function voicePage(view) {
   });
   view.innerHTML = `
     <p class="voice-state" aria-live="polite">${labels().idle}</p>
-    <div class="voice-log card hidden"></div>
     <div class="voice-art" data-state="idle"><img class="orb" src="/brand/ref/orb.webp" alt="" /><img class="waves" src="/brand/ref/waves.webp" alt="" /></div>
     <div class="voice-bar card">
       <button id="mute">${icon("mute")}<span>${tr("Mute","كتم الصوت")}</span></button>
@@ -31,7 +30,6 @@ export function voicePage(view) {
     </div>
     <p class="credit">Powered by Mustafa Developer</p>`;
   const $ = (selector) => view.querySelector(selector);
-  let line = null;
   const setState = (state) => {
     $(".voice-state").textContent = labels()[state];
     $(".voice-art").dataset.state = state;
@@ -44,20 +42,12 @@ export function voicePage(view) {
     voice = createVoice({
       onState:setState,
       onError:(error) => { end(); toast(error.message,"error"); },
-      onText:(role,text) => {
-        if (!role) { line = null; return; }
-        if (line?.dataset.role !== role) {
-          line = Object.assign(document.createElement("p"),{className:role,dir:"auto"});
-          line.dataset.role = role;
-          $(".voice-log").append(line);
-        }
-        line.innerHTML += esc(text);
-        $(".voice-log").classList.remove("hidden");
-        $(".voice-log").scrollTop = $(".voice-log").scrollHeight;
-      },
+      // Live voice is audio only: transcripts are not shown.
+      onText:() => {},
     });
     voice.start();
   };
   $("#mute").onclick = () => { if (voice) $("#mute").classList.toggle("on",voice.toggleMute()); };
-  $("#end").onclick = end;
+  $("#end").onclick = () => { end(); location.hash = "#/dashboard"; };
+  $("#talk").click();
 }
