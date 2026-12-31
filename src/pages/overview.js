@@ -2,6 +2,7 @@
 import { state, tr, api, esc, load, empty, date, bytes, actionNames } from "../lib/core.js";
 import { icon } from "../lib/icons.js";
 import { modes } from "./workspace.js";
+import { supportLink } from "../lib/support.js";
 
 const stat = (name,label,value,hint = "") => `<article class="card stat">${icon(name)}<span>${label}</span><strong>${esc(value)}</strong><small>${esc(hint)}</small></article>`;
 const pill = (kind,text) => `<span class="pill ${kind}">${esc(text)}</span>`;
@@ -129,7 +130,7 @@ export function help(view) {
     [tr("How is my privacy handled?","كيف تُعامل خصوصيتي؟"),tr("Prompts and attached files are sent to the AI provider you use. Conversations are stored on this server until you delete them.","تُرسل طلباتك وملفاتك المرفقة إلى مزوّد الذكاء المستخدم. وتُحفظ المحادثات على هذا السيرفر حتى تحذفها.")],
   ];
   view.innerHTML = `<div class="page-art"><img src="/brand/help.svg" alt="" /></div>${questions.map(([question,answer]) => `<details class="card"><summary>${question}</summary><p>${answer}</p></details>`).join("")}
-    <a class="button" href="https://t.me/V6v5V" target="_blank" rel="noopener noreferrer">${tr("Support on Telegram","الدعم عبر تيليجرام")}</a>`;
+    ${supportLink("button primary")}`;
 }
 
 export function about(view) {

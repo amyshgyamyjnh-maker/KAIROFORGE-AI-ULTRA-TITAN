@@ -2,6 +2,7 @@
 // and raw provider errors never reach the client.
 const env = process.env;
 const TIMEOUT = 90_000;
+const SYSTEM = "You are KAIROFORGE AI ULTRA, a helpful bilingual assistant. Answer in the user's language; if they write Arabic, answer in clear Arabic. Use Markdown for lists and code. Be accurate and say when you are not sure.";
 
 export const textProviders = {
   gemini:{ label:"Google Gemini", keyName:"GEMINI_API_KEY", model:() => env.GEMINI_MODEL || "gemini-3.5-flash-lite" },
@@ -52,17 +53,17 @@ async function callGemini(messages,parts) {
     {
       method:"POST",
       headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},
-      body:JSON.stringify({contents,generationConfig:{temperature:0.7}}),
+      body:JSON.stringify({systemInstruction:{parts:[{text:SYSTEM}]},contents,generationConfig:{temperature:0.7}}),
     });
   const data = await readBody("Gemini",response);
-  return data.candidates?.[0]?.content?.parts?.map((part) => part.text || "").join("")?.trim();
+  return data.candidates?.[0]?.content?.parts?.map((part) => part.thought ? "" : part.text || "").join("")?.trim();
 }
 
 async function callOpenAi(messages) {
   const response = await providerFetch("OpenAI","https://api.openai.com/v1/chat/completions",{
     method:"POST",
     headers:{Authorization:`Bearer ${env.OPENAI_API_KEY}`,"Content-Type":"application/json"},
-    body:JSON.stringify({model:textProviders.openai.model(),messages}),
+    body:JSON.stringify({model:textProviders.openai.model(),messages:[{role:"system",content:SYSTEM},...messages]}),
   });
   const data = await readBody("OpenAI",response);
   return data.choices?.[0]?.message?.content?.trim();

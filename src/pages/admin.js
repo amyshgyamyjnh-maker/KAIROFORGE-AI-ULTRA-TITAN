@@ -1,6 +1,7 @@
 // Admin control center. The server checks every permission; hiding controls here is only cosmetic.
 import { state, tr, api, esc, load, empty, date, bytes, run, toast, download, actionNames } from "../lib/core.js";
 import { providerPill } from "./overview.js";
+import { controlPanel } from "./control.js";
 
 export function admin(view) {
   const owner = state.account.role === "owner";
@@ -20,9 +21,10 @@ export function admin(view) {
         .map(([label,value]) => `<article class="card stat"><span>${label}</span><strong>${value}</strong></article>`).join("")}</div>
       <article class="card"><h3>${tr("Users and roles","المستخدمون والأدوار")}</h3><ul class="rows scroll">${users.map((user) => `<li>
         <div><b dir="auto">${esc(user.name)}</b><small>${esc(user.role === "guest" ? "guest" : user.email)}</small></div>
-        <span>${owner ? `<select data-role="${user.id}" aria-label="${tr("Role","الدور")}" ${user.id === state.account.id ? "disabled" : ""}>${["guest","user","admin","owner"].map((role) => `<option ${role === user.role ? "selected" : ""}>${role}</option>`).join("")}</select>` : `<span class="pill info">${user.role}</span>`}
+        <span>${owner ? `<select data-role="${user.id}" aria-label="${tr("Role","الدور")}" ${user.id === state.account.id ? "disabled" : ""}>${["guest","user","developer","admin","owner"].map((role) => `<option ${role === user.role ? "selected" : ""}>${role}</option>`).join("")}</select>` : `<span class="pill info">${user.role}</span>`}
         ${user.id !== state.account.id && (owner || ["user","guest"].includes(user.role)) ? `<button class="button danger" data-delete="${user.id}" data-name="${esc(user.name)}">${tr("Delete","حذف")}</button>` : ""}</span></li>`).join("")}</ul></article>
       ${!owner ? "" : `
+      <div id="control"></div>
       <article class="card"><h3>${tr("AI providers","مزوّدو الذكاء")}</h3><ul class="rows">${providers.map((item) => `<li>
         <div><b>${esc(item.label)}</b><small>${esc(item.keyName)} · ${esc(item.model)}${item.lastTest ? ` · ${date(item.lastTest.testedAt)} · ${esc(item.lastTest.message)}` : ""}</small></div>
         <span>${providerPill(item)}<button class="button" data-test="${item.id}">${tr("Test connection","اختبار الاتصال")}</button></span></li>`).join("")}</ul>
@@ -30,6 +32,7 @@ export function admin(view) {
       <form class="card quotas" id="quotas"><h3>${tr("Usage limits","حدود الاستخدام")}</h3>
         ${quota("freeDailyLimit",tr("Accounts per day","الحسابات يومياً"))}${quota("freeMonthlyLimit",tr("Accounts per month","الحسابات شهرياً"))}
         ${quota("guestDailyLimit",tr("Guests per day","الضيوف يومياً"))}${quota("guestMonthlyLimit",tr("Guests per month","الضيوف شهرياً"))}
+        <label>${tr("Voice uses per day","استخدام الصوت يومياً")}<input name="mediaDailyLimit" type="number" min="0" max="100000" value="${esc(settings.mediaDailyLimit ?? 30)}" required /></label>
         <button class="button primary">${tr("Save limits","حفظ الحدود")}</button></form>
       <form class="card settings" id="announcement"><h3>${tr("Announcement","إعلان داخلي")}</h3>
         <textarea name="message" maxlength="500" dir="auto" placeholder="${tr("Shown to everyone in Notifications. Leave empty to remove.","يظهر للجميع في التنبيهات. اتركه فارغاً لإزالته.")}">${esc(settings.announcement || "")}</textarea>
@@ -42,6 +45,7 @@ export function admin(view) {
         <article class="card"><h3>${tr("Error log","سجل الأخطاء")}</h3>${list(errors,(item) => `<b>${esc(item.source)} · ${esc(item.category)}</b><small>${date(item.created_at)}</small>`)}</article>
       </div>`;
     const reload = () => admin(view);
+    if (owner) controlPanel(view.querySelector("#control"),reload);
     const act = (element,work) => run(element,async () => { await work(); toast(tr("Done","تم")); reload(); });
     view.querySelectorAll("[data-role]").forEach((select) => select.onchange = () => {
       if (!confirm(`${tr("Change role to","تغيير الدور إلى")} ${select.value}?`)) return reload();

@@ -14,6 +14,10 @@ import { generateText, testProvider, textProviders, upstreamError, providerFetch
 import { geminiLiveSession } from "./voice.js";
 import { backupTools } from "./backup.js";
 import { workspaceRoutes } from "./workspace.js";
+import { runtimeConfig } from "./secrets.js";
+import { geminiImage } from "./media.js";
+import { controlRoutes, featureStore, developerStore, botActions, systemState } from "./control.js";
+import { createTelegramBot } from "./telegram.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, "..");
@@ -166,6 +170,13 @@ const defaultSettings = {
 for (const [key,value] of Object.entries(defaultSettings)) {
   db.prepare("INSERT OR IGNORE INTO system_settings(key,value) VALUES(?,?)").run(key,value);
 }
+const config = runtimeConfig(db,jwtSecret);
+const features = featureStore(db);
+const developers = developerStore(db);
+// On Railway, data outlives a redeploy only when it sits on a volume.
+const persistent = !env.RAILWAY_ENVIRONMENT_ID || Boolean(env.RAILWAY_VOLUME_MOUNT_PATH
+  && databasePath.startsWith(path.resolve(env.RAILWAY_VOLUME_MOUNT_PATH) + path.sep));
+let bot = null;
 
 // Creates the owner once. An existing account's password is never overwritten.
 async function seedOwner() {
@@ -196,6 +207,7 @@ app.use(helmet({
   contentSecurityPolicy:{directives:{
     "img-src":["'self'","data:","blob:","https:"],
     "media-src":["'self'","blob:"],
+    "worker-src":["'self'","blob:"],
     "connect-src":["'self'",env.OPENAI_REALTIME_API_BASE || "https://api.openai.com","https://generativelanguage.googleapis.com","wss://generativelanguage.googleapis.com"],
   }},
 }));
@@ -355,6 +367,7 @@ function audit(actorId, action, targetId = null, details = null) {
 function recordError(source, userId = null, category = "upstream_failure") {
   db.prepare("INSERT INTO error_logs(source,category,user_id) VALUES(?,?,?)")
     .run(source.slice(0,80),category.slice(0,80),userId);
+  bot?.alert(`KAIROFORGE error: ${source.slice(0,80)} (${category.slice(0,80)})`);
 }
 
 // Only messages written by this server reach the client.
@@ -463,13 +476,13 @@ function conversationForUser(userId, conversationId, title) {
 function historyFor(userId,conversationId) {
   if (!conversationId) return [];
   const rows = db.prepare(`SELECT m.role,m.content FROM messages m JOIN conversations c ON c.id = m.conversation_id
-    WHERE c.id = ? AND c.user_id = ? ORDER BY m.id DESC LIMIT 20`).all(conversationId,userId);
+    WHERE c.id = ? AND c.user_id = ? ORDER BY m.id DESC LIMIT 40`).all(conversationId,userId);
   const history = [];
   let size = 0;
   for (const row of rows) {
     const content = row.content.startsWith("![Generated image]") ? "[generated image]" : row.content;
     size += content.length;
-    if (size > 40000) break;
+    if (size > 100000) break;
     history.unshift({role:row.role,content});
   }
   return history;
@@ -486,7 +499,7 @@ const modePrompts = {
   math:"You are a patient mathematics and school tutor. Explain steps clearly.",
 };
 
-app.post("/api/chat", authRequired, async (req,res) => {
+app.post("/api/chat", authRequired, features.require("chat"), async (req,res) => {
   const prompt = String(req.body.prompt || "").trim();
   if (!prompt) return res.status(400).json({error:"Prompt is required"});
   if (prompt.length > 20000) return res.status(413).json({error:"Prompt exceeds the 20,000 character limit"});
@@ -517,7 +530,7 @@ app.post("/api/chat", authRequired, async (req,res) => {
   }
 });
 
-app.post("/api/analyze", authRequired, upload.single("file"), async (req,res) => {
+app.post("/api/analyze", authRequired, features.require("analyze"), upload.single("file"), async (req,res) => {
   const prompt = String(req.body.prompt || "Analyze this file in detail.").trim();
   if (!req.file) return res.status(400).json({error:"A file is required"});
   if (prompt.length > 20000) return res.status(413).json({error:"Prompt exceeds the 20,000 character limit"});
@@ -537,7 +550,7 @@ app.post("/api/analyze", authRequired, upload.single("file"), async (req,res) =>
     const request = isImageOrPdf ? prompt
       : `Analyze the following uploaded file named "${req.file.originalname}".\n\n${req.file.buffer.toString("utf8").slice(0,150000)}\n\nUser request: ${prompt}`;
     const parts = isImageOrPdf ? [{inlineData:{mimeType:req.file.mimetype,data:req.file.buffer.toString("base64")}}] : [];
-    const {text,provider,model} = await generateText([{role:"user",content:request}],{provider:req.body.provider || undefined,parts});
+    const {text,provider,model} = await generateText([...historyFor(req.user.id,req.body.conversationId),{role:"user",content:request}],{provider:req.body.provider || undefined,parts});
     providerSucceeded = true;
     const conversationId = conversationForUser(req.user.id,req.body.conversationId,`Analysis: ${req.file.originalname}`);
     db.prepare("INSERT INTO messages(conversation_id,role,content) VALUES(?,?,?)").run(conversationId,"user",`[File: ${req.file.originalname}] ${prompt}`);
@@ -550,17 +563,21 @@ app.post("/api/analyze", authRequired, upload.single("file"), async (req,res) =>
   }
 });
 
-app.post("/api/image", authRequired, async (req,res) => {
+app.post("/api/image", authRequired, features.require("image"), async (req,res) => {
   const prompt = String(req.body.prompt || "").trim();
   if (!prompt) return res.status(400).json({error:"Image description is required"});
   if (prompt.length > 20000) return res.status(413).json({error:"Prompt exceeds the 20,000 character limit"});
-  if (!env.OPENAI_API_KEY) {
-    return res.status(503).json({error:"Image generation is not configured. Add OPENAI_API_KEY to the server environment."});
+  const useGemini = !env.OPENAI_API_KEY && Boolean(env.GEMINI_API_KEY) && features.enabled("geminiImage");
+  if (!env.OPENAI_API_KEY && !useGemini) {
+    return res.status(503).json({error:"Image generation is not available. It needs OPENAI_API_KEY, or the owner can turn on paid Gemini images in the admin page."});
   }
   const reservation = reserveUsage(req.user,res);
   if (!reservation) return;
   let providerSucceeded = false;
   try {
+    let imageUrl;
+    if (useGemini) imageUrl = await geminiImage(prompt);
+    else {
     const response = await providerFetch("OpenAI","https://api.openai.com/v1/images/generations",{
       method:"POST",
       headers:{
@@ -577,8 +594,9 @@ app.post("/api/image", authRequired, async (req,res) => {
     if (!response.ok) throw upstreamError("OpenAI",response.status);
     const item = data.data?.[0];
     if (!item) throw new ProviderError("The image provider returned no image");
-    const imageUrl = item.url || (item.b64_json ? `data:image/png;base64,${item.b64_json}` : "");
+    imageUrl = item.url || (item.b64_json ? `data:image/png;base64,${item.b64_json}` : "");
     if (!imageUrl) throw new ProviderError("The image provider returned an unsupported response");
+    }
     providerSucceeded = true;
     const conversationId = conversationForUser(req.user.id,req.body.conversationId,"Image generation");
     db.prepare("INSERT INTO messages(conversation_id,role,content) VALUES(?,?,?)").run(conversationId,"user",`Generate image: ${prompt}`);
@@ -591,7 +609,7 @@ app.post("/api/image", authRequired, async (req,res) => {
   }
 });
 
-app.post("/api/video", authRequired, async (req,res) => {
+app.post("/api/video", authRequired, features.require("video"), async (req,res) => {
   const prompt = String(req.body.prompt || "").trim();
   if (!prompt) return res.status(400).json({error:"Video description is required"});
   if (prompt.length > 20000) return res.status(413).json({error:"Prompt exceeds the 20,000 character limit"});
@@ -699,7 +717,7 @@ async function geminiVoice(req,res) {
   }
 }
 
-app.post("/api/voice/session", authRequired, async (req,res) => {
+app.post("/api/voice/session", authRequired, features.require("voice"), async (req,res) => {
   if (env.GEMINI_API_KEY) return geminiVoice(req,res);
   if (!env.OPENAI_API_KEY) {
     return res.status(503).json({error:"Real-time voice is not configured. Add OPENAI_API_KEY to the server environment."});
@@ -774,7 +792,7 @@ app.get("/api/admin/users", authRequired, adminRequired, (_req,res) => {
 
 app.post("/api/admin/users/:id/role", authRequired, ownerRequired, (req,res) => {
   const role = String(req.body.role || "").trim();
-  if (!["user","guest","admin","owner"].includes(role)) return res.status(400).json({error:"Role must be user, guest, admin, or owner"});
+  if (!["user","guest","developer","admin","owner"].includes(role)) return res.status(400).json({error:"Role must be user, guest, developer, admin, or owner"});
   if (Number(req.params.id) === req.user.id && role !== "owner") {
     return res.status(400).json({error:"The owner account cannot lose owner role"});
   }
@@ -802,7 +820,7 @@ app.get("/api/admin/settings", authRequired, ownerRequired, (_req,res) => {
 });
 
 app.put("/api/admin/settings", authRequired, ownerRequired, (req,res) => {
-  const allowed = new Set(["freeDailyLimit","freeMonthlyLimit","guestDailyLimit","guestMonthlyLimit"]);
+  const allowed = new Set(["freeDailyLimit","freeMonthlyLimit","guestDailyLimit","guestMonthlyLimit","mediaDailyLimit"]);
   const updates = {};
   for (const [key,value] of Object.entries(req.body || {})) {
     if (!allowed.has(key)) continue;
@@ -878,12 +896,8 @@ app.get("/api/admin/backups/:name", authRequired, ownerRequired, (req,res) => {
   res.download(file,req.params.name,{dotfiles:"allow"});
 });
 
-app.use("/api",workspaceRoutes({
-  db,audit,authRequired,userToken,version,
-  // On Railway, data outlives a redeploy only when it sits on a volume.
-  persistent:!env.RAILWAY_ENVIRONMENT_ID || Boolean(env.RAILWAY_VOLUME_MOUNT_PATH
-    && databasePath.startsWith(path.resolve(env.RAILWAY_VOLUME_MOUNT_PATH) + path.sep)),
-}));
+app.use("/api",controlRoutes({db,databasePath,persistent,audit,authRequired,ownerRequired,config,features,developers,settingNumber,sendFailure}));
+app.use("/api",workspaceRoutes({db,audit,authRequired,userToken,version,persistent}));
 
 app.use("/api", (_req,res) => res.status(404).json({error:"API route not found"}));
 
@@ -909,6 +923,38 @@ app.use((error,_req,res,_next) => {
   res.status(500).json({error:"An unexpected server error occurred"});
 });
 
+// One copy a day beside the database; the seven newest are kept.
+function startBackups() {
+  if (!isProduction) return;
+  const run = () => {
+    try {
+      const day = today();
+      if (!backups.list().some((item) => item.name.startsWith(`kairoforge-auto-${day}`))) backups.create(db,"auto");
+    } catch (error) {
+      console.error(`Automatic backup failed (${error.name})`);
+      recordError("backup",null,error.name);
+    }
+  };
+  run();
+  setInterval(run,60 * 60 * 1000).unref();
+}
+
+// Only the deployed server polls Telegram: a second poller would steal its messages.
+function startBot() {
+  if (!env.TELEGRAM_BOT_TOKEN || !(isProduction || env.TELEGRAM_BOT_ENABLED === "true")) return;
+  bot = createTelegramBot({
+    token:env.TELEGRAM_BOT_TOKEN,
+    ownerChatId:env.TELEGRAM_OWNER_CHAT_ID,
+    actions:botActions({db,databasePath,persistent,backups,features,developers,audit}),
+  });
+  bot.start();
+  bot.alert(`KAIROFORGE AI ULTRA server started.\nStorage: ${persistent ? "persistent" : "TEMPORARY"}`,{force:true});
+  setInterval(() => {
+    const {database} = systemState({db,databasePath,persistent});
+    if (database !== "ok") bot.alert(`KAIROFORGE database problem: ${database}`);
+  },5 * 60 * 1000).unref();
+}
+
 export {app,db};
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -918,4 +964,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (error) throw error;
     console.log(`KAIROFORGE API listening on http://0.0.0.0:${port}`);
   });
+  startBackups();
+  startBot();
 }

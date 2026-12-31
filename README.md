@@ -127,4 +127,19 @@ A backup on the same volume does not protect against losing the volume, so keep 
 
 Set `OWNER_EMAIL` and `OWNER_PASSWORD` before the first server start. The account is created only if it does not exist. An existing account is never given a new password; it is promoted to owner only if its password already equals `OWNER_PASSWORD`.
 
-The owner support Telegram handle from the product brief is `@V6v5V`.
+User support is through WhatsApp only: https://wa.me/9647708082124.
+
+## Owner settings, developers and the admin bot
+
+- The admin page stores AI keys encrypted (they are never shown again), sets model names and turns features on or off. Keys saved there override server variables. Changing `JWT_SECRET` invalidates saved keys, so enter them again.
+- Gemini image generation is paid and stays off until the owner turns it on.
+- Give an account the `developer` role, then choose its permissions: `status`, `errors`, `audit`, `stats`, `alerts`.
+- The Telegram bot is for administration only. Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_OWNER_CHAT_ID`. Developers are recognised by the Telegram ID entered in the admin page. It runs in production only (or with `TELEGRAM_BOT_ENABLED=true`).
+- The server writes a daily backup next to the database and keeps the last seven.
+- `mediaDailyLimit` (admin page, default 30) caps dictation and read-aloud per user per day.
+
+## Platforms
+
+- Web, Windows, macOS: open the site and use the browser's "Install app" option.
+- iPhone: open in Safari, then Share and "Add to Home Screen". A native project is in `ios/`; building it needs macOS, Xcode, CocoaPods and an Apple developer account.
+- Android: `android/`. To sign a release with your key, set `ANDROID_KEYSTORE_FILE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. Never commit the keystore.

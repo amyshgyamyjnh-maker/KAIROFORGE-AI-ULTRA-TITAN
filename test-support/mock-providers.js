@@ -10,6 +10,13 @@ globalThis.fetch = async (input, init = {}) => {
     if (JSON.stringify(request).includes("simulate provider failure")) {
       return Response.json({error:{message:"Simulated provider failure"}},{status:503});
     }
+    const modalities = request.generationConfig?.responseModalities || [];
+    if (modalities.includes("AUDIO")) {
+      return Response.json({candidates:[{content:{parts:[{inlineData:{mimeType:"audio/L16;rate=24000",data:"AAAAAA=="}}]}}]});
+    }
+    if (modalities.includes("IMAGE")) {
+      return Response.json({candidates:[{content:{parts:[{inlineData:{mimeType:"image/png",data:"iVBORw0KGgo="}}]}}]});
+    }
     return Response.json({
       candidates:[{content:{parts:[{text:"Mock Gemini analysis result"}]}}],
     });

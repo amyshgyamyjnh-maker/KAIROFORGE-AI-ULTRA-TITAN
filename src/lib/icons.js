@@ -38,6 +38,11 @@ const paths = {
   download:'<path d="M12 4v12M7 12l5 5 5-5M5 21h14"/>',
   mute:'<path d="M11 5L6 9H3v6h3l5 4z"/><path d="M22 9l-6 6M16 9l6 6"/>',
   wave:'<path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/>',
+  copy:'<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>',
+  share:'<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 10.5l6.8-4M8.6 13.500l6.8 4"/>',
+  listen:'<path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15 9a4 4 0 0 1 0 6M18 6a8 8 0 0 1 0 12"/>',
+  explain:'<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-4 10.500c.8.8 1 1.500 1 2.500h6c0-1 .2-1.700 1-2.500A6 6 0 0 0 12 3z"/>',
+  whatsapp:'<path d="M4 20l1.300-4A8.500 8.500 0 1 1 8.500 19z"/><path d="M9 8.500c0 3.500 3 6.500 6.500 6.500l1-1.500-2.500-1-1 1c-1.200-.5-2.300-1.600-2.800-2.800l1-1-1-2.500z"/>',
   close:'<path d="M18 6L6 18M6 6l12 12"/>',
 };
 export const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.spark}</svg>`;

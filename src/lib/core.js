@@ -11,7 +11,7 @@ export const state = {
 export const tr = (en,ar) => state.language === "ar" ? ar : en;
 
 // The installed app has no web origin of its own, so it needs a server address even when the build sets none.
-const NATIVE_DEFAULT = "https://app-56ada4368fdbfca5.up.railway.app";
+const NATIVE_DEFAULT = "https://kairoforge-ai-ultra-titan-production-0a9e1bb0.up.railway.app";
 
 export const apiBase = () => ((isNative && localStorage.getItem("kf-server")) || import.meta.env.VITE_API_URL || (isNative ? NATIVE_DEFAULT : "")).replace(/\/$/,"");
 
@@ -122,6 +122,6 @@ export const actionNames = () => ({
   "file.created":tr("File added","إضافة ملف"),"file.updated":tr("File updated","تعديل ملف"),"file.deleted":tr("File deleted","حذف ملف"),
   "user.role_updated":tr("Role changed","تغيير دور"),"user.deleted":tr("User deleted","حذف مستخدم"),
   "system.setting_updated":tr("Setting changed","تغيير إعداد"),"system.announcement_updated":tr("Announcement changed","تغيير الإعلان"),
-  "integration.tested":tr("Integration tested","اختبار تكامل"),"database.backup_created":tr("Backup created","إنشاء نسخة احتياطية"),
+  "integration.tested":tr("Integration tested","اختبار تكامل"),"developer.permissions_updated":tr("Developer permissions changed","تغيير صلاحيات مطور"),"database.backup_created":tr("Backup created","إنشاء نسخة احتياطية"),
   "database.backup_downloaded":tr("Backup downloaded","تنزيل نسخة احتياطية"),
 });
