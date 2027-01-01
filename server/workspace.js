@@ -203,7 +203,7 @@ export function workspaceRoutes({db,audit,authRequired,userToken,persistent,vers
     "SELECT id,action,created_at FROM audit_logs WHERE actor_id=? ORDER BY id DESC LIMIT 100").all(req.user.id)));
 
   router.get("/me/export",authRequired,(req,res) => {
-    res.attachment("kairoforge-export.json");
+    res.attachment("zyvora-ai-export.json");
     res.json({
       exportedAt:new Date().toISOString(),
       account:req.user,

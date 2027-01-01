@@ -1,11 +1,11 @@
 :root {
   color-scheme:dark;
   color:#f6f1ff;
-  background:#07050b;
+  background:#050208;
   font-family:Inter, "IBM Plex Sans Arabic", "Noto Sans Arabic", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --purple:#9d4edd;
-  --bright:#c77dff;
-  --deep:#3c096c;
+  --purple:#a855f7;
+  --bright:#d946ef;
+  --deep:#12061e;
   --muted:#a398b5;
   --line:rgba(199,125,255,.16);
   --glass:linear-gradient(160deg,rgba(40,26,58,.72),rgba(16,11,24,.72));
@@ -17,7 +17,7 @@
 
 * { box-sizing:border-box; }
 html, body, #app { height:100%; margin:0; }
-body { background:#07050b; overflow:hidden; }
+body { background:#050208; overflow:hidden; }
 body::before { content:""; position:fixed; inset:-20%; z-index:-1; pointer-events:none;
   background:radial-gradient(circle at 80% 15%,rgba(123,44,191,.28),transparent 32%), radial-gradient(circle at 15% 85%,rgba(90,24,154,.22),transparent 34%);
   animation:drift 16s ease-in-out infinite alternate; }
@@ -218,11 +218,11 @@ button.home-build:disabled { cursor:default; opacity:.65; }
 
 /* Ultra Dark: metallic black, neon violet, silver, glass */
 :root {
-  --bg-void: #040406;
+  --bg-void: #050208;
   --bg-card: linear-gradient(160deg, rgba(38,36,46,0.62), rgba(12,12,16,0.72));
   --border-neon: rgba(203, 213, 225, 0.14);
-  --accent-purple: #8b2cf5;
-  --accent-glow: #b56cff;
+  --accent-purple: #a855f7;
+  --accent-glow: #d946ef;
   --silver: #cbd5e1;
   --text-main: #f4f5f8;
   --text-muted: #9a9ca8;

@@ -132,7 +132,7 @@ export function history(view) {
         <span><button class="icon-button" data-export="${item.id}" aria-label="${tr("Export","تصدير")}">${icon("download")}</button>
         <button class="icon-button danger" data-delete="${item.id}" aria-label="${tr("Delete","حذف")}">${icon("trash")}</button></span></li>`).join("")}</ul>`
         : empty(tr("No conversations yet.","لا توجد محادثات بعد."))}`;
-    view.querySelector("#export").onclick = (event) => run(event.currentTarget,() => download("/api/me/export","kairoforge-export.json"));
+    view.querySelector("#export").onclick = (event) => run(event.currentTarget,() => download("/api/me/export","zyvora-ai-export.json"));
     view.querySelector("#filter").oninput = (event) => view.querySelectorAll(".rows li").forEach((row) => {
       row.classList.toggle("hidden",!row.querySelector("b").textContent.toLowerCase().includes(event.target.value.toLowerCase()));
     });

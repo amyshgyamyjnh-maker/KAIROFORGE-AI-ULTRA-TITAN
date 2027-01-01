@@ -1,10 +1,10 @@
 apply plugin: 'com.android.application'
 
 android {
-    namespace "com.kairoforge.ai.ultra"
+    namespace "com.zyvora.ai"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.kairoforge.ai.ultra"
+        applicationId "com.zyvora.ai"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 3

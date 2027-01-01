@@ -20,7 +20,7 @@ export function dashboard(view) {
     const peak = Math.max(1,...week.map((day) => day.count));
     view.innerHTML = `
       <div class="hero">
-        <div><h2>${tr("Welcome,","مرحباً،")} ${esc(state.account.name)}</h2><p>${tr("KAIROFORGE AI ULTRA · TITAN EDITION","KAIROFORGE AI ULTRA · إصدار TITAN")}</p></div>
+        <div><h2>${tr("Welcome,","مرحباً،")} ${esc(state.account.name)}</h2><p>${tr("ZYVORA AI · AI","ZYVORA AI · إصدار TITAN")}</p></div>
         <a class="button primary" href="#/workspace">${icon("spark")}${tr("Open AI workspace","افتح مساحة الذكاء")}</a>
       </div>
       ${notices.length ? `<a class="banner" href="#/notifications"><img src="/brand/alert.svg" alt="" />${notices.length} ${tr("alerts need your attention","تنبيهات تحتاج انتباهك")}</a>` : ""}
@@ -135,7 +135,7 @@ export function help(view) {
 
 export function about(view) {
   load(view,() => api("/api/status"),(data) => {
-    view.innerHTML = `<article class="card about"><img src="/brand/titan.svg" alt="KAIROFORGE AI ULTRA TITAN EDITION" />
+    view.innerHTML = `<article class="card about"><img src="/brand/titan.svg" alt="ZYVORA AI" />
       <p>${tr("A bilingual AI workspace for chat, code, files and projects.","مساحة عمل ذكية ثنائية اللغة للمحادثة والبرمجة والملفات والمشاريع.")}</p>
       <p>${tr("Version","الإصدار")} ${esc(data.version)} · ${tr("Developer","المطور")}: Mustafa Developer</p></article>`;
   });
