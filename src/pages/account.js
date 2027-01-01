@@ -24,7 +24,7 @@ function bindServer(view) {
 export function auth(view,register) {
   view.innerHTML = `<div class="auth">
     <form class="card" id="auth">
-      <img src="/brand/titan.svg" alt="ZYVORA AI" />
+      <img src="/brand/titan.svg" alt="KAIROFORGE AI ULTRA TITAN EDITION" />
       <h2>${register ? tr("Create account","إنشاء حساب") : tr("Sign in","تسجيل الدخول")}</h2>
       ${register ? `<input name="name" placeholder="${tr("Name","الاسم")}" minlength="2" maxlength="80" autocomplete="name" required />` : ""}
       <input name="email" type="email" placeholder="${tr("Email","البريد الإلكتروني")}" autocomplete="email" required />
@@ -101,7 +101,7 @@ export function settings(view,_id,redraw) {
         .map(([href,label]) => `<a class="card tool" href="${href}"><strong>${label}</strong></a>`).join("")}
     </div>${supportLink("button primary")}${serverForm()}`;
   view.querySelector("#speech").onchange = (event) => localStorage.setItem(event.target.name,event.target.value);
-  view.querySelector("#try-voice").onclick = (event) => run(event.currentTarget,() => speak(tr("Hello, this is ZYVORA AI.","مرحباً، أنا ZYVORA AI."),() => {}));
+  view.querySelector("#try-voice").onclick = (event) => run(event.currentTarget,() => speak(tr("Hello, this is KAIROFORGE AI ULTRA.","مرحباً، أنا كايروفورج للذكاء الاصطناعي."),() => {}));
   view.querySelector("#prefs").onchange = (event) => {
     const {name,value} = event.target;
     if (name === "language") {

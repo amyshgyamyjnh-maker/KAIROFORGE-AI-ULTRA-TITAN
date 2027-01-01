@@ -1,6 +1,6 @@
 {
-  "appId": "com.zyvora.ai",
-  "appName": "ZYVORA AI",
+  "appId": "com.kairoforge.ai.ultra",
+  "appName": "KAIROFORGE AI ULTRA",
   "webDir": "dist",
   "server": {
     "androidScheme": "https"

@@ -8,7 +8,7 @@ export async function geminiLiveSession(resumeHandle) {
   const setup = {
     model:`models/${liveModel()}`,
     generationConfig:{responseModalities:["AUDIO"]},
-    systemInstruction:{parts:[{text:"You are ZYVORA AI, a voice assistant. Keep replies short and natural. Answer in the user's language. When they speak Arabic, answer in clear Arabic."}]},
+    systemInstruction:{parts:[{text:"You are KAIROFORGE AI, a voice assistant. Keep replies short and natural. Answer in the user's language. When they speak Arabic, answer in Arabic, and use the Iraqi dialect if they use it."}]},
     inputAudioTranscription:{},
     outputAudioTranscription:{},
     sessionResumption:resumeHandle ? {handle:resumeHandle} : {},
