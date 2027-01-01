@@ -1,4 +1,4 @@
-# KAIROFORGE AI ULTRA
+# ZYVORA AI
 
 A full-stack Arabic/English AI assistant with account and guest access, chat, file analysis, image/video generation, real-time voice, configurable daily/monthly quotas, and a protected developer administration API.
 
@@ -76,15 +76,19 @@ The database path follows the volume and the allowed web origin follows the publ
 The repository includes a synced Capacitor Android project. Set `VITE_API_URL` to the production HTTPS API URL, then:
 
 ```bash
+export JAVA_HOME=/path/to/jdk-17
 npm run android:sync
 npm run android:build
 ```
 
 The debug APK is created at `android/app/build/outputs/apk/debug/app-debug.apk`.
+The Gradle wrapper is 8.11.1; Android builds must use JDK 17. The release build command is `npm run android:build:release` and creates an unsigned APK unless release signing environment variables are supplied.
+
+GitHub Actions Release signing reads secrets named `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`. Store the Base64-encoded keystore and credentials in repository Actions Secrets only; never commit them or paste them into issues or chat. The runner decodes the keystore to its temporary directory, validates the alias, signs the Release APK, verifies it with `apksigner`, and uploads `zyvora-ai-release-signed`. A repository maintainer may need to approve the workflow run.
 
 ### GitHub Actions APK
 
-The **Android APK** workflow runs for pushes and pull requests targeting `main`, and can also be started manually from the repository's **Actions** tab. After a successful run, open the run's **Artifacts** section and download `kairoforge-ai-ultra-debug-apk`; extract the downloaded ZIP to get `app-debug.apk`.
+The **Android APK** workflow runs for pushes and pull requests targeting `main`, and can also be started manually from the repository's **Actions** tab. It verifies JDK 17, tests TLS access to Google Maven and Maven Central without disabling certificate validation, refreshes Gradle dependencies, and builds debug and unsigned release APKs. After a successful run, download `zyvora-ai-android-apks` from the run's **Artifacts** section.
 
 For the installed app to reach your backend, add a repository Actions variable named `PUBLIC_API_URL` with the HTTPS base URL of your deployed API (for example, `https://api.example.com`). This is a URL, not a secret. The workflow passes it to the production web build as `VITE_API_URL`. API provider keys stay on the server and are not needed by this workflow.
 
@@ -143,3 +147,7 @@ User support is through WhatsApp only: https://wa.me/9647708082124.
 - Web, Windows, macOS: open the site and use the browser's "Install app" option.
 - iPhone: open in Safari, then Share and "Add to Home Screen". A native project is in `ios/`; building it needs macOS, Xcode, CocoaPods and an Apple developer account.
 - Android: `android/`. To sign a release with your key, set `ANDROID_KEYSTORE_FILE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. Never commit the keystore.
+
+## Project requirements and handoff status
+
+The complete original product requirements and all follow-up requirements are retained in [ZYVORA-AI-SPECIFICATION.md](ZYVORA-AI-SPECIFICATION.md). The latest verification, blockers and incomplete external integrations are listed in [ZYVORA-EXECUTION-RESULTS.md](ZYVORA-EXECUTION-RESULTS.md); a requested capability is not considered delivered until its test or external integration is verified.

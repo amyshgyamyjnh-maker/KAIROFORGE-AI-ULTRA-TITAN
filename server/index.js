@@ -367,7 +367,7 @@ function audit(actorId, action, targetId = null, details = null) {
 function recordError(source, userId = null, category = "upstream_failure") {
   db.prepare("INSERT INTO error_logs(source,category,user_id) VALUES(?,?,?)")
     .run(source.slice(0,80),category.slice(0,80),userId);
-  bot?.alert(`KAIROFORGE error: ${source.slice(0,80)} (${category.slice(0,80)})`);
+  bot?.alert(`ZYVORA AI error: ${source.slice(0,80)} (${category.slice(0,80)})`);
 }
 
 // Only messages written by this server reach the client.
@@ -497,7 +497,10 @@ const modePrompts = {
   summarize:"You summarize text faithfully. Give the key points in the language of the text.",
   data:"You are a data analyst. Describe patterns, outliers and limits of the data; never invent numbers.",
   math:"You are a patient mathematics and school tutor. Explain steps clearly.",
+  people:"You research public people and public characters only. Use current, available sources; distinguish facts from uncertainty; never claim identification from a face; never invent a biography or image; cite source titles and URLs.",
 };
+const developerIdentity = "أنا ZYVORA AI، مطوّري هو مصطفى ❤️\n\nصُمّمت لأكون رفيقك الذكي، أساعدك وأفهم طلباتك وأحوّل أفكارك إلى إنجازات. وراء هذا الاسم رؤية مصطفى وطموحه لصناعة تجربة ذكاء اصطناعي مميزة ومختلفة.\n\nZYVORA AI — إبداع مصطفى، وذكاء بلا حدود.";
+const asksAboutDeveloper = (text) => /(?:من|مين|منو).{0,40}(?:مطورك|صممك|صنعك|طورك|برمجك|مؤسس(?:ك)?|مصممك)|\bwho (?:made|created|built|developed) you\b|\bwho is your (?:developer|creator|maker)\b/i.test(text);
 
 app.post("/api/chat", authRequired, features.require("chat"), async (req,res) => {
   const prompt = String(req.body.prompt || "").trim();
@@ -512,16 +515,19 @@ app.post("/api/chat", authRequired, features.require("chat"), async (req,res) =>
   const prefix = Object.hasOwn(modePrompts,req.body.mode) ? `${modePrompts[req.body.mode]}\n\n` : "";
   let providerSucceeded = false;
   try {
-    const {text,provider,model} = await generateText(
-      [...historyFor(req.user.id,req.body.conversationId),{role:"user",content:prefix + prompt}],
-      {provider:req.body.provider},
-    );
+    const result = asksAboutDeveloper(prompt)
+      ? {text:developerIdentity,sources:[],provider:"zyvora",model:"identity"}
+      : await generateText(
+        [...historyFor(req.user.id,req.body.conversationId),{role:"user",content:prefix + prompt}],
+        {provider:req.body.provider,search:req.body.mode === "people"},
+      );
+    const {text,sources,provider,model} = result;
     providerSucceeded = true;
     const conversationId = conversationForUser(req.user.id,req.body.conversationId,prompt.slice(0,60));
     db.prepare("INSERT INTO messages(conversation_id,role,content) VALUES(?,?,?)").run(conversationId,"user",prompt);
     db.prepare("INSERT INTO messages(conversation_id,role,content) VALUES(?,?,?)").run(conversationId,"assistant",text);
     audit(req.user.id,"ai.chat",conversationId,{mode:req.body.mode || "chat",model});
-    res.json({text,conversationId,provider,model});
+    res.json({text,sources,conversationId,provider,model});
   } catch (error) {
     if (!providerSucceeded) releaseUsage(req.user,reservation);
     sendFailure(res,error,"chat",req.user.id);
@@ -948,10 +954,10 @@ function startBot() {
     actions:botActions({db,databasePath,persistent,backups,features,developers,audit}),
   });
   bot.start();
-  bot.alert(`KAIROFORGE AI ULTRA server started.\nStorage: ${persistent ? "persistent" : "TEMPORARY"}`,{force:true});
+  bot.alert(`ZYVORA AI server started.\nStorage: ${persistent ? "persistent" : "TEMPORARY"}`,{force:true});
   setInterval(() => {
     const {database} = systemState({db,databasePath,persistent});
-    if (database !== "ok") bot.alert(`KAIROFORGE database problem: ${database}`);
+    if (database !== "ok") bot.alert(`ZYVORA AI database problem: ${database}`);
   },5 * 60 * 1000).unref();
 }
 
@@ -962,7 +968,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   app.listen(port,"0.0.0.0",(error) => {
     // Express 5 reports bind failures here; without this the process claims to be listening.
     if (error) throw error;
-    console.log(`KAIROFORGE API listening on http://0.0.0.0:${port}`);
+    console.log(`ZYVORA AI API listening on http://0.0.0.0:${port}`);
   });
   startBackups();
   startBot();

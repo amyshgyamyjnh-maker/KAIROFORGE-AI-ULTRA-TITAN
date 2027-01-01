@@ -2,7 +2,7 @@
 // and raw provider errors never reach the client.
 const env = process.env;
 const TIMEOUT = 90_000;
-const SYSTEM = "You are KAIROFORGE AI ULTRA, a helpful bilingual assistant. Answer in the user's language; if they write Arabic, answer in clear Arabic. Use Markdown for lists and code. Be accurate and say when you are not sure.";
+const SYSTEM = `You are a warm, natural, witty AI companion. Answer the user's actual question first and in the language they use. Understand Arabic and other languages; when the user speaks Iraqi Arabic, reply naturally in Iraqi Arabic when appropriate. Be lightly playful only when the context welcomes it: use occasional fresh humor after the useful answer, never force jokes into serious, sad, or sensitive situations, and do not repeat jokes or punchlines already used in this conversation. Do not repeatedly name the app or its developer. Be accurate, say when you are unsure, and use Markdown for lists and code.`;
 
 export const textProviders = {
   gemini:{ label:"Google Gemini", keyName:"GEMINI_API_KEY", model:() => env.GEMINI_MODEL || "gemini-3.5-flash-lite" },
@@ -43,7 +43,7 @@ async function readBody(label,response) {
   return data;
 }
 
-async function callGemini(messages,parts) {
+async function callGemini(messages,parts,search = false) {
   const contents = messages.map((message,index) => ({
     role:message.role === "assistant" ? "model" : "user",
     parts:[{text:message.content},...(index === messages.length - 1 ? parts : [])],
@@ -53,10 +53,20 @@ async function callGemini(messages,parts) {
     {
       method:"POST",
       headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},
-      body:JSON.stringify({systemInstruction:{parts:[{text:SYSTEM}]},contents,generationConfig:{temperature:0.7}}),
+      body:JSON.stringify({
+        systemInstruction:{parts:[{text:SYSTEM}]},
+        contents,
+        generationConfig:{temperature:0.7},
+        ...(search ? {tools:[{googleSearch:{}}]} : {}),
+      }),
     });
   const data = await readBody("Gemini",response);
-  return data.candidates?.[0]?.content?.parts?.map((part) => part.thought ? "" : part.text || "").join("")?.trim();
+  const text = data.candidates?.[0]?.content?.parts?.map((part) => part.thought ? "" : part.text || "").join("")?.trim();
+  const sources = (data.candidates?.[0]?.groundingMetadata?.groundingChunks || [])
+    .map((chunk) => chunk.web)
+    .filter((source) => source?.uri)
+    .filter((source,index,sources) => sources.findIndex((item) => item.uri === source.uri) === index);
+  return {text,sources};
 }
 
 async function callOpenAi(messages) {
@@ -70,7 +80,7 @@ async function callOpenAi(messages) {
 }
 
 // `messages` ends with the new user turn. `parts` are Gemini inline files.
-export async function generateText(messages,{provider,parts = []} = {}) {
+export async function generateText(messages,{provider,parts = [],search = false} = {}) {
   let id = provider && textProviders[provider] ? provider : "";
   if (parts.length) id = "gemini";
   if (!id) id = isConfigured("gemini") ? "gemini" : "openai";
@@ -79,18 +89,18 @@ export async function generateText(messages,{provider,parts = []} = {}) {
       ? `${textProviders[id].label} is not configured. Add ${textProviders[id].keyName} to the server environment.`
       : "No text provider is configured. Add GEMINI_API_KEY or OPENAI_API_KEY.",503);
   }
-  const call = () => id === "gemini" ? callGemini(messages,parts) : callOpenAi(messages);
-  let text;
+  const call = () => id === "gemini" ? callGemini(messages,parts,search) : callOpenAi(messages).then((text) => ({text,sources:[]}));
+  let result;
   try {
-    text = await call();
+    result = await call();
   } catch (error) {
     // One retry, only for responses that say nothing was processed.
     if (error.upstream !== 429 && error.upstream !== 503) throw error;
     await new Promise((resolve) => setTimeout(resolve,700));
-    text = await call();
+    result = await call();
   }
-  if (!text) throw new ProviderError(`${textProviders[id].label} returned no text response.`);
-  return {text,provider:id,model:textProviders[id].model()};
+  if (!result.text) throw new ProviderError(`${textProviders[id].label} returned no text response.`);
+  return {text:result.text,sources:result.sources || [],provider:id,model:textProviders[id].model()};
 }
 
 // Reads the configured model's metadata: proves the key works without spending credit.

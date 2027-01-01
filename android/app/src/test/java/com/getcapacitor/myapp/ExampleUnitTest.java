@@ -1,4 +1,4 @@
-package com.getcapacitor.myapp;
+package com.zyvora.ai;
 
 import static org.junit.Assert.*;
 

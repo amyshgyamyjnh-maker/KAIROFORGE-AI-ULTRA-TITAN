@@ -143,6 +143,12 @@ test("API auth, authorization, AI routes, account persistence and admin actions"
   });
   assert.equal(chat.response.status,200);
   assert.equal(chat.data.text,"Mock Gemini analysis result");
+  const identity = await jsonRequest(port,"/api/chat",{
+    method:"POST",token:ownerToken,body:{prompt:"من هو مطورك؟"},
+  });
+  assert.equal(identity.response.status,200);
+  assert.equal(identity.data.provider,"zyvora");
+  assert.equal(identity.data.text,"أنا ZYVORA AI، مطوّري هو مصطفى ❤️\n\nصُمّمت لأكون رفيقك الذكي، أساعدك وأفهم طلباتك وأحوّل أفكارك إلى إنجازات. وراء هذا الاسم رؤية مصطفى وطموحه لصناعة تجربة ذكاء اصطناعي مميزة ومختلفة.\n\nZYVORA AI — إبداع مصطفى، وذكاء بلا حدود.");
   const history = await jsonRequest(port,`/api/conversations/${chat.data.conversationId}`,{token:userToken});
   assert.deepEqual(history.data.map((message) => message.role),["user","assistant"]);
   assert.equal((await jsonRequest(port,`/api/conversations/${chat.data.conversationId}`,{token:ownerToken})).response.status,404);

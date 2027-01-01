@@ -9,6 +9,7 @@ import { startRecording } from "../lib/dictation.js";
 
 export const modes = () => [
   ["chat","chat",tr("AI Chat","محادثة الذكاء"),tr("Ask anything","اسأل أي شيء")],
+  ["people","search",tr("People Search","البحث عن أشخاص"),tr("Public figures and verified sources","الشخصيات العامة والمصادر الموثوقة")],
   ["writing","pen",tr("Writing","كتابة"),tr("Draft and improve text","صياغة وتحسين النصوص")],
   ["coding","code",tr("Code Assistant","مساعد البرمجة"),tr("Write and debug code","كتابة الكود وتصحيحه")],
   ["review","review",tr("Code Analysis","تحليل الكود"),tr("Find bugs and risks","كشف الأخطاء والمخاطر")],
@@ -23,6 +24,7 @@ export const modes = () => [
 
 const hints = () => ({
   chat:tr("Ask anything…","اسألني أي شيء…"),
+  people:tr("Search for a public person or character. Use a full name and avoid face identification.","ابحث عن شخص أو شخصية عامة، واستخدم الاسم الكامل وتجنب تحديد الهوية بالوجه."),
   writing:tr("Paste or describe what you want to write.","الصق أو صف ما تريد كتابته."),
   coding:tr("Describe the code task.","صف المهمة البرمجية."),
   review:tr("Paste the code to review.","الصق الكود المراد مراجعته."),
@@ -42,6 +44,7 @@ let provider = "";
 let conversation = null;
 let attachment = null;
 let busy = false;
+let attachmentPreviewUrl = "";
 
 const $ = (selector) => root.querySelector(selector);
 
@@ -91,12 +94,16 @@ function build() {
       <div class="dictation-state" id="dictation-state" role="status"></div>
       <div class="attachment" id="attachment"></div>
       <div class="composer">
-        <button class="icon-button" id="attach" title="${tr("Attach file","إرفاق ملف")}" aria-label="${tr("Attach file","إرفاق ملف")}">${icon("clip")}</button>
+        <button class="icon-button" id="attach-file" title="${tr("Choose file","اختيار ملف")}" aria-label="${tr("Choose file","اختيار ملف")}">${icon("clip")}</button>
+        <button class="icon-button" id="attach-image" title="${tr("Choose image","اختيار صورة")}" aria-label="${tr("Choose image","اختيار صورة")}">${icon("image")}</button>
+        <button class="icon-button" id="attach-camera" title="${tr("Take photo","التقاط صورة")}" aria-label="${tr("Take photo","التقاط صورة")}">${icon("mic")}</button>
         <textarea id="prompt" rows="1" maxlength="20000"></textarea>
         <button class="icon-button" id="dictate" title="${tr("Speak to type","تحدّث للكتابة")}" aria-label="${tr("Speak to type","تحدّث للكتابة")}">${icon("mic")}</button>
         <button class="icon-button primary" id="send" title="${tr("Send","إرسال")}" aria-label="${tr("Send","إرسال")}">${icon("send")}</button>
       </div>
-      <input type="file" id="file" class="hidden" accept="image/png,image/jpeg,image/webp,image/heic,.pdf,.txt,.md,.csv,.json,.js,.ts,.html,.css,.xml,.yaml,.yml" />
+      <input type="file" id="file" class="hidden" accept=".pdf,.txt,.md,.csv,.json,.js,.ts,.html,.css,.xml,.yaml,.yml" />
+      <input type="file" id="image-file" class="hidden" accept="image/png,image/jpeg,image/webp,image/heic" />
+      <input type="file" id="camera-file" class="hidden" accept="image/*" capture="environment" />
     </div>`;
   if (previous.length) {
     $("#messages").append(...previous);
@@ -111,8 +118,12 @@ function build() {
   $("#prompt").onkeydown = (event) => {
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); send(); }
   };
-  $("#attach").onclick = () => $("#file").click();
+  $("#attach-file").onclick = () => $("#file").click();
+  $("#attach-image").onclick = () => $("#image-file").click();
+  $("#attach-camera").onclick = () => $("#camera-file").click();
   $("#file").onchange = (event) => { attachment = event.target.files[0] || null; event.target.value = ""; showAttachment(); };
+  $("#image-file").onchange = (event) => { attachment = event.target.files[0] || null; event.target.value = ""; showAttachment(); };
+  $("#camera-file").onchange = (event) => { attachment = event.target.files[0] || null; event.target.value = ""; showAttachment(); };
   $("#dictate").onclick = dictate;
 }
 
@@ -135,7 +146,13 @@ async function loadProviders() {
 
 function showAttachment() {
   const box = $("#attachment");
-  box.innerHTML = attachment ? `<span>${icon("file")}${esc(attachment.name)}</span><button aria-label="${tr("Remove file","إزالة الملف")}">×</button>` : "";
+  if (attachmentPreviewUrl) URL.revokeObjectURL(attachmentPreviewUrl);
+  attachmentPreviewUrl = "";
+  if (!attachment) { box.innerHTML = ""; return; }
+  const preview = attachment.type?.startsWith("image/")
+    ? (() => { attachmentPreviewUrl = URL.createObjectURL(attachment); return `<img class="attachment-preview" src="${attachmentPreviewUrl}" alt="${esc(attachment.name)}" />`; })()
+    : "";
+  box.innerHTML = `${preview}<span>${icon("file")}${esc(attachment.name)}</span><button aria-label="${tr("Remove file","إزالة الملف")}">×</button>`;
   if (attachment) box.querySelector("button").onclick = () => { attachment = null; showAttachment(); };
 }
 
@@ -307,6 +324,13 @@ async function send(preset) {
         const model = document.createElement("small");
         model.textContent = data.model;
         bubble.append(model);
+      }
+      if (Array.isArray(data.sources) && data.sources.length) {
+        const sources = document.createElement("small");
+        sources.className = "source-links";
+        sources.innerHTML = data.sources.map((source) =>
+          `<a href="${esc(source.uri)}" target="_blank" rel="noopener noreferrer">${esc(source.title || source.uri)}</a>`).join(" · ");
+        bubble.append(sources);
       }
     }
     if (data.jobId) monitorVideo(data.jobId);
