@@ -50,7 +50,7 @@ export function createTelegramBot({token,ownerChatId,actions,fetchImpl = (...arg
     const command = Object.hasOwn(commands,name) ? commands[name] : null;
     if (!command) {
       const list = Object.entries(commands).filter(([,[needed]]) => may(permissions,needed)).map(([key,[,help]]) => `/${key} - ${help}`);
-      return send(chatId,`ZYVORA AI admin bot\n\n${list.join("\n")}`);
+      return send(chatId,`KAIROFORGE AI ULTRA admin bot\n\n${list.join("\n")}`);
     }
     if (!may(permissions,command[0])) return send(chatId,"You do not have permission for this command.");
     try {

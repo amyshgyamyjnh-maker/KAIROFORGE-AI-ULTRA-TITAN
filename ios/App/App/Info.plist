@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-        <string>ZYVORA AI</string>
+        <string>KAIROFORGE AI ULTRA</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -46,6 +46,6 @@
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>ZYVORA AI uses the microphone for voice chat and speech to text.</string>
+	<string>KAIROFORGE AI ULTRA uses the microphone for voice chat and speech to text.</string>
 </dict>
 </plist>

@@ -16,7 +16,7 @@ export function home(view) {
   view.innerHTML = `
     <header class="home-head">
       <img src="/brand/logo.svg" alt="" />
-      <h2>ZYVORA <span>AI</span></h2>
+      <h2>KAIROFORGE <span>AI ULTRA</span></h2>
       <p>${tr("Welcome,","مرحباً،")} <bdi>${esc(state.account.name)}</bdi></p>
     </header>
     <form class="home-ask" id="ask">
