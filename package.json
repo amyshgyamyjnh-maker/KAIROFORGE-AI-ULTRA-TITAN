@@ -8,6 +8,7 @@
     "dev:web": "vite --host 0.0.0.0",
     "dev:server": "node --watch server/index.js",
     "start": "node server/index.js",
+    "prebuild": "python3 scripts/check-build-security.py",
     "build": "vite build",
     "test": "node --test",
     "android:add": "npx cap add android",

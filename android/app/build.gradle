@@ -1,5 +1,13 @@
 apply plugin: 'com.android.application'
 
+def releaseSigning = [
+    keystore: System.getenv("ANDROID_RELEASE_KEYSTORE"),
+    storePassword: System.getenv("ANDROID_RELEASE_STORE_PASSWORD"),
+    keyAlias: System.getenv("ANDROID_RELEASE_KEY_ALIAS"),
+    keyPassword: System.getenv("ANDROID_RELEASE_KEY_PASSWORD")
+]
+def releaseSigningConfigured = releaseSigning.values().every { value -> value != null && !value.isBlank() }
+
 android {
     namespace "com.kairoforge.ai.ultra"
     compileSdk rootProject.ext.compileSdkVersion
@@ -16,8 +24,21 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            if (releaseSigningConfigured) {
+                storeFile file(releaseSigning.keystore)
+                storePassword releaseSigning.storePassword
+                keyAlias releaseSigning.keyAlias
+                keyPassword releaseSigning.keyPassword
+            }
+        }
+    }
     buildTypes {
         release {
+            if (releaseSigningConfigured) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
