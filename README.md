@@ -69,6 +69,16 @@ npm run android:build
 
 The debug APK is created at `android/app/build/outputs/apk/debug/app-debug.apk`.
 
+### Android Release APK
+
+The separate **Android Release APK** workflow is manual-only and has no Railway deployment steps. It uses JDK 21, Android SDK 35, and Build Tools 35.0.0, then uploads a verified signed APK as a workflow artifact.
+
+Before running the workflow, store these repository Actions secrets: `ANDROID_RELEASE_KEYSTORE_BASE64`, `ANDROID_RELEASE_STORE_PASSWORD`, `ANDROID_RELEASE_KEY_ALIAS`, and `ANDROID_RELEASE_KEY_PASSWORD`. The keystore is materialized only in the temporary runner directory and is not committed or printed. Do not configure these secrets until the permanent release keystore is safely available. The local `scripts/build-android-release.sh` uses the same signing environment variables and expects the keystore outside the repository.
+
+Both Android workflows and the local Release script run `scripts/check-build-security.py` before building. It fails without displaying paths or matching secret values if protected credentials/data files or common exposed-key patterns are found.
+
+GitHub permits manual dispatch only after the workflow definition is present on the repository's default branch, and the requested source commit must be available remotely. This workflow remains on the development branch; do not copy it to the default branch until its effect on Railway auto-deployment is confirmed.
+
 ### GitHub Actions APK
 
 The **Android APK** workflow runs for pushes and pull requests targeting `main`, and can also be started manually from the repository's **Actions** tab. After a successful run, open the run's **Artifacts** section and download `kairoforge-ai-ultra-debug-apk`; extract the downloaded ZIP to get `app-debug.apk`.
